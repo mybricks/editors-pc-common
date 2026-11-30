@@ -105,7 +105,7 @@ export function ZIndex({ value: _value, onChange: fallbackOnChange, config, show
     </div>
   )
 
-  const effectiveCollapse = rawValue != null ? false : collapse
+  const effectiveCollapse = rawValue != null && rawValue !== 'auto' ? false : collapse
 
   return (
     <Panel
