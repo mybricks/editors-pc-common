@@ -23,8 +23,8 @@ import {
 import type { StyleClearPlan, StyleResolution } from './style-property'
 import { getShorthandFamily, STYLE_SHORTHANDS, stylePropertyKey } from './style-shorthand-groups'
 import { BOX_SPACING_KEYS, createSpacingWritePlans, getBoxSpacingProperty, getBoxSpacingSideClearKeys } from './box-spacing'
-import { createStyleWriteTargetResolver } from './style-write-target'
-import type { StyleWriteTarget } from './style-write-target'
+import { createStyleWriteTargetResolver, resolveGlobalSource } from './style-write-target'
+import type { LessWriteSource, StyleWriteTarget } from './style-write-target'
 import { preserveWriteImportant } from './write-priority'
 import { BORDER_DETAIL_KEYS, BORDER_RADIUS_KEYS, createBorderRadiusWritePlans, createBorderWritePlans, isBorderProperty, isBorderRadiusProperty } from './border-write'
 import { createOverflowWritePlans, isOverflowProperty } from './overflow'
@@ -638,6 +638,47 @@ function preserveStateInlinePriority(
   })
 }
 
+/**
+ * 单边修改命中已有 Less 声明时，直接按源码地址写回。
+ * 地址只在本次单项间距修改时解析，这里把简写重组结果交给组件库。
+ * 返回 null 表示继续走下面的通用链路（规划器给不出计划 / 预览态）。
+ */
+function applySourceWrite(
+  item: StyleChangeItem, globalSource: LessWriteSource,
+  liveStyle: Record<string, any>, resolution: StyleResolution,
+  target: HTMLElement | null, editConfig: any
+): ApplyStyleChangeResult | null {
+  // 预览态先缓存到 batch，不在这次落盘。
+  if (!target) return null
+  if (editConfig?.value?.getBatchMeta?.()?.enabled && editConfig?.value?.previewBatch) return null
+  // 在生效规则内重组简写：保留其他方向的变量和优先级，并删除被覆盖的旧声明。
+  const [plan] = createSpacingWritePlans([item], resolution, globalSource.selector, target)
+  if (!plan || plan.unsupported) return null
+  const style: Record<string, any> = {}
+  plan.deletions.forEach(key => { style[key] = null })
+  Object.entries(plan.style).forEach(([key, value]) => {
+    style[key] = preserveWriteImportant(resolution, key, value, { selector: globalSource.selector, source: 'property-winner' })
+  })
+  const applied = (window as any).__mybricks_applyStylePlan({ changes: [{
+    target, lessFile: globalSource.lessFile, selector: globalSource.lessSelector,
+    sourceProperty: globalSource.sourceProperty, style,
+  }] })
+  if (applied === false) return null
+
+  const nextLiveStyle = { ...liveStyle }
+  Object.entries(style).forEach(([key, value]) => {
+    if (value == null) delete nextLiveStyle[key]
+    else nextLiveStyle[key] = value
+    resolution.record(key, value, globalSource.selector)
+    logStyleOperation({
+      key, value, action: value == null ? '清空' : '写入',
+      candidates: resolution.get(key).candidates, winner: resolution.get(key).winner,
+      writeSelectors: [globalSource.selector],
+    })
+  })
+  return { nextLiveStyle, applied: true, clearApplied: false, clearUnsupported: false }
+}
+
 /** 共享属性决策；普通值沿用现有写入，清空单独提交 null/unset。 */
 function applyEffectiveStyleChanges(
   items: StyleChangeItem[], liveStyle: Record<string, any>, tab: ZoneTab,
@@ -695,6 +736,31 @@ function applyEffectiveStyleChanges(
   const writeTargets = new Map(changes.filter(item => item.value != null).map(item =>
     [item.key, resolveWriteTarget(item.key, item.target)] as const
   ))
+  // 输入示例：changes = [{ key: 'paddingTop', value: '30px', intent: 'set-effective-style' }]，只有一项修改。
+  // 只为本次单项 margin/padding 设置解析地址；颜色、边框、多项修改等继续原选址。
+  // tab.pseudo = ':hover' 或 tab.excludedSourceSelectors = ['.card:nth-child(2) .ant-card-body'] 时也走原流程。
+  // 源码确认后的 globalSource 示例（普通 .requirementsCard .ant-card-body 规则不会匹配）：
+  // {
+  //   selector: '.requirementsCard .ant-card-body',
+  //   lessFile: 'pages/task.module.less',
+  //   lessSelector: '.requirementsCard :global(.ant-card-body)',
+  //   sourceProperty: 'padding',
+  // }
+  // applySourceWrite 按这个地址更新 Less，其他方向的变量和值保留：
+  // 前：.requirementsCard :global(.ant-card-body) { padding: 24px var(--taskCardSpace) 18px; }
+  // 后：.requirementsCard :global(.ant-card-body) { padding: 30px var(--taskCardSpace) 18px; }
+  // globalSource 为 undefined 或写入未成功时，继续下方原流程。
+  if (changes.length === 1 && changes[0].value != null && getBoxSpacingProperty(changes[0].key) &&
+    changes[0].target !== 'current-rule' && !tab.pseudo && !tab.excludedSourceSelectors?.length) {
+    const globalSource = resolveGlobalSource(target, resolution.get(changes[0].key).winner)
+    if (globalSource) {
+      const result = applySourceWrite(changes[0], globalSource, liveStyle, resolution, target, editConfig)
+      if (result) {
+        onBatchMetaChange?.()
+        return result
+      }
+    }
+  }
   const flexWrites = replacingFlex ? changes.filter(item => flexKeys.includes(item.key) && item.value != null) : []
   const flexSelector = flexWrites.length ? writeTargets.get(flexWrites[0].key)?.selector || '' : ''
   const flexImportant = flexKeys.some(key => resolution.get(key).candidates.some(candidate =>

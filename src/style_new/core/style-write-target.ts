@@ -3,9 +3,9 @@ import { compare } from 'specificity'
 import { collectSubjectClassSelectors, isZoneTabNoiseClass } from './build-zone-selectors-from-cssom'
 import { calculateSafeSpecificity } from './selector-utils'
 import { cssPropertyName, getStyleResolution, resolveEffectiveStyleSource } from './style-property'
-import type { StyleResolution } from './style-property'
+import type { StyleResolution, StyleSourceCandidate } from './style-property'
 import { resolveZoneFallbackSelector, splitZoneSelectorState, subjectClassNames } from './zone-tab'
-import { STYLE_SHORTHANDS } from './style-shorthand-groups'
+import { STYLE_SHORTHANDS, stylePropertyKey } from './style-shorthand-groups'
 import { BORDER_KEYS, BORDER_DETAIL_KEYS } from './shorthand-normalizer'
 import type { ZoneSourceRule, ZoneTab } from './zone-tab'
 
@@ -16,12 +16,63 @@ export type StyleWriteCandidate = {
   sourceOrder: number
 }
 
+/** 已在文件沙箱源码中确认的 Less :global 声明地址。 */
+export type LessWriteSource = {
+  selector: string
+  lessFile: string
+  lessSelector: string
+  sourceProperty: string
+}
+
 export type StyleWriteTarget = {
   selector: string | null
   source: 'property-winner' | 'inline' | 'computed-highest-selector' | 'classname-fallback'
     | 'current-rule' | 'host-fallback' | 'scoped-state-fallback' | 'unsupported'
   candidates: StyleWriteCandidate[]
   reason: string
+}
+
+/** 如 .card .ant-card-body，只在源码确有 .card :global(.ant-card-body) 及原属性时返回地址。 */
+export function resolveGlobalSource(target: HTMLElement | null, winner: StyleSourceCandidate | null): LessWriteSource | undefined {
+  const source = winner?.source
+  if (!target || !source || source.isRuntimeStyle || !winner?.currentState || winner.inline || source.rule.parentRule ||
+    target.getAttribute('data-zone-selector') || target.hasAttribute('data-drag-insert')) return
+  const classes = /^(\.[\w-]+) (\.[\w-]+)$/.exec(source.sourceSelector)
+  const runtime = /(?:^|\s)\.([\w-]+__less--[\w-]+) (\.[\w-]+)$/.exec(source.selectorPart)
+  if (!classes || !runtime || classes[2] !== runtime[2]) return
+  const owner = target.parentElement?.closest('.' + runtime[1])
+  const loc = owner?.closest('[data-loc]')?.getAttribute('data-loc')
+  if (!loc) return
+  let lessFile: string | undefined
+  try { lessFile = JSON.parse(loc)?.files?.less } catch { return }
+  // 用打标中的真实路径核对模块类，文件名自带的下划线不能反推为目录。
+  if (!lessFile || runtime[1] !== lessFile.replace(/\./g, '__').replace(/\//g, '_') + '--' + classes[1].slice(1)) return
+  // 复用组件库已有沙箱：getFiles() 返回 [{ fileName: 'pages/task.module.less', source: 编码后的源码 }]。
+  const file = (window as any).__mybricksProjectConfig?.()?.getFiles?.()
+    ?.find((file: { fileName: string; source: string }) => file.fileName === lessFile)
+  if (!file) return
+  const lessSelector = classes[1] + ' :global(' + classes[2] + ')'
+  const sourceProperty = stylePropertyKey(winner.property)
+  let confirmed = false
+  // .card { :global(.ant-card-body) { padding: 24px; } } 或其平铺写法可确认；普通 .card .ant-card-body 不可确认。
+  ;(window as any).less?.parse(decodeURIComponent(file.source), { processImports: false }, (error: unknown, root: any) => {
+    if (error) return
+    const matches = (rule: any, selector: string) => rule.selectors?.some((item: any) => item.toCSS({}).trim() === selector)
+    const rules = (root.rules as any[]).flatMap(rule => {
+      if (matches(rule, lessSelector)) return [rule]
+      if (matches(rule, classes[1])) return rule.rules.filter((child: any) => matches(child, ':global(' + classes[2] + ')'))
+      return []
+    })
+    confirmed = rules.length === 1 && rules[0].rules.some((declaration: any) =>
+      declaration.type === 'Declaration' && (typeof declaration.name === 'string'
+        ? declaration.name : declaration.name.map((part: any) => part.value).join('')) === cssPropertyName(sourceProperty)
+    )
+  })
+  if (!confirmed) return
+  return {
+    selector: source.sourceSelector, sourceProperty,
+    lessFile, lessSelector,
+  }
 }
 
 /** 相同特指度按样式表顺序选择；完全相同则保留原顺序。其他属性的 important 不参与。 */
