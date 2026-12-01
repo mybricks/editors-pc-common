@@ -169,8 +169,14 @@ export function createStyleWriteTargetResolver(
     if (winner?.source?.isRuntimeStyle) return getDefaultTarget()
     if (winner?.currentState && !winner.inline && winner.source?.isPageStyle === false) {
       const fallback = getDefaultTarget()
-      // 仅修复已有属性来源被丢弃、退化为 class 兜底的情况。
-      if (fallback.source !== 'classname-fallback') {
+      if (fallback.source === 'host-fallback') {
+        // Ant 内部节点没有源码标记，但生效规则属于当前组件时，保留完整业务地址。
+        // 例如 .card .ant-card-body 不能退回面板的 .ant-card-body，否则间距会从 Ant 基础规则补值。
+        const keepComponentSource = winner.source.isComponentStyle && winner.label !== fallback.selector &&
+          !!target?.classList.length && !target.hasAttribute('data-drag-insert')
+        if (!keepComponentSource) return fallback
+      } else if (fallback.source !== 'classname-fallback') {
+        // 其余场景保留默认选址；原有 classname-fallback 仍沿用下方 winner。
         return fallback
       }
     }

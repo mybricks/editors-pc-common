@@ -23,6 +23,8 @@ export type ZoneSourceRule = {
   target: Element
   /** 是否来自 data-desn-page 页面源码作用域（AI 页面 Less）。 */
   isPageStyle: boolean
+  /** 是否带当前组件作用域；部分业务 Less 只有组件前缀，没有 data-desn-page。 */
+  isComponentStyle?: boolean
   /** 补收的第三方状态：可以读取和预览，不能直接改写或删除原规则。 */
   isRuntimeStyle?: boolean
   /** 联动规则的运行时触发祖先，保留 Hover 的原始位置。 */
@@ -808,6 +810,7 @@ export function collectZoneTabs(
         sourceOrder,
         target,
         isPageStyle: isPageScopedSelector(part),
+        isComponentStyle: isComponentScopedSelector(part, comId || ''),
         ...(ancestorState ? { ancestorStateSelector: ancestorState.ancestorStateSelector } : {}),
         ...(isRuntimeStyle ? { isRuntimeStyle: true } : {}),
       }
