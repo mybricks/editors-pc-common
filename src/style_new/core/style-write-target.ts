@@ -62,6 +62,37 @@ function collectRuleCandidates(
     if (!specificity) return
     candidates.push({ selector, runtimeSelector, specificity, sourceOrder: source.sourceOrder })
   })
+
+  /**
+     todo: 当只有库规则，没有业务规则时，要支持直接往业务规则写如下样式：
+      .parent :global {
+        .kwaid-btn-secondary:not(.kwaid-btn-disabled) {}
+      }
+  **/
+  if (target.getAttribute('data-library-source') && target.getAttribute('data-zone-selector')) {
+    // 修复「应用至全部」把库内部类选成写入地址的问题。
+    // 例如源码：<Button className={styles.refreshButton}>刷新</Button>
+    // 渲染后：<button class="kwaid-btn-secondary pages_ScenePage_index__module__less--refreshButton"
+    //               data-library-source="@kwai-design/web-react" data-zone-selector='[".refreshButton"]'>
+    // 输入 candidates 同时包含：
+    //   库规则：.kwaid-btn-secondary:not(.kwaid-btn-disabled) { background-color: transparent; }
+    //   业务规则：:where(.u_ViDAQ) .pages_ScenePage_index__module__less--refreshButton { background: #fff; }
+    // 之前直接按权重排序，会选中库规则；这里先保留业务候选，再沿用原排序。
+    // 输出候选的 selector 是源码地址 .refreshButton，runtimeSelector 保留编译后的完整地址。
+    // 后续据此写回 .refreshButton，而不是尝试改写 .kwaid-btn-secondary:not(...)。
+    // 这里只筛选写入候选，sources 中的库规则仍保留，供面板读取当前生效样式。
+
+    // isPageStyle / isComponentStyle 确认业务作用域；最后一项保留没有作用域前缀的 CSS Modules：
+    // selectorPart = .pages_ScenePage_index__module__less--refreshButton，sourceSelector = .refreshButton。
+    const businessRules = sources.filter(source => source.isPageStyle || source.isComponentStyle ||
+      source.sourceSelector !== source.selectorPart)
+    // 从已经通过 DOM 匹配的 candidates 中筛选，不能把 sources 中未命中的业务规则加回来。
+    // appendState 时两边同样追加状态：.refreshButton 的基础规则可作为新增 :hover 的写入地址。
+    const businessCandidates = candidates.filter(candidate => businessRules.some(source =>
+      candidate.runtimeSelector === source.selectorPart + (appendState ? pseudo || '' : '')))
+    // 只处理已有业务候选的场景；没有业务候选时，继续下方原逻辑。
+    if (businessCandidates.length) return businessCandidates.sort(compareWriteCandidates)
+  }
   return candidates.sort(compareWriteCandidates)
 }
 

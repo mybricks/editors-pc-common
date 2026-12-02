@@ -644,7 +644,7 @@ function applyEffectiveStyleChanges(
   target: HTMLElement | null, editConfig: any, onBatchMetaChange?: () => void
 ): ApplyStyleChangeResult {
   const resolution = getStyleResolution(tab, target)
-  const changes = preserveStateInlinePriority(preservePaintRoles(items, liveStyle), tab, target)
+  let changes = preserveStateInlinePriority(preservePaintRoles(items, liveStyle), tab, target)
   // .demo { background-color: red; } 点 + 后，应变成（仅列颜色）：
   // .demo { background-image: linear-gradient(#FFFFFF, #FFFFFF), linear-gradient(red, red); }
   // 专用方法给出这次替换计划；例如 .demo { width: 10px; } 改为 width: 20px，则返回 null，继续下方流程。
@@ -665,6 +665,18 @@ function applyEffectiveStyleChanges(
     if (result.applied) onBatchMetaChange?.()
     return result
   }
+  const resolveWriteTarget = createStyleWriteTargetResolver(tab, target, resolution)
+  const writeTargets = new Map(changes.filter(item => item.value != null).map(item =>
+    [item.key, resolveWriteTarget(item.key, item.target)] as const
+  ))
+  // 在普通属性与专用规划器分流前统一处理优先级，选址结果此时还未缩减为 { selector }。
+  // 例：库 border 的权重更高，输入 borderLeftWidth: 5px → 5px !important，
+  // 再交给边框规划器拆分/合并。其附带的其他方向旧值不会被一起提升。
+  // null 仍是清空命令，继续走原有清除规划；背景替换等上方独立分支保持原流程。
+  changes = changes.map(item => item.value == null ? item : {
+    //判断是否要加important，不是一定会加
+    ...item, value: preserveWriteImportant(resolution, item.key, item.value, writeTargets.get(item.key)),
+  })
   const flexKeys = getShorthandFamily('flex').map(stylePropertyKey)
   // Flex 面板提交的是整组替换；其中的 null 只是清理冲突写法，不是屏蔽级联。
   const replacingFlex = flexKeys.every(key => changes.some(item => item.key === key)) &&
@@ -691,10 +703,6 @@ function applyEffectiveStyleChanges(
     resolution,
     target
   )
-  const resolveWriteTarget = createStyleWriteTargetResolver(tab, target, resolution)
-  const writeTargets = new Map(changes.filter(item => item.value != null).map(item =>
-    [item.key, resolveWriteTarget(item.key, item.target)] as const
-  ))
   const flexWrites = replacingFlex ? changes.filter(item => flexKeys.includes(item.key) && item.value != null) : []
   const flexSelector = flexWrites.length ? writeTargets.get(flexWrites[0].key)?.selector || '' : ''
   const flexImportant = flexKeys.some(key => resolution.get(key).candidates.some(candidate =>
@@ -783,15 +791,7 @@ function applyEffectiveStyleChanges(
         ? `${value} !important` : value, borderMode, target,
         ...(paintRole ? { paintRole } : {}) }
     })
-    // 【出口 1/2】普通属性：背景色、宽高、opacity、color、transform 等，经 writes 走通用管线。
-    // 沿用当前生效声明的优先级；文字填充已在上面处理，这里靠后缀判重跳过。
-    // 例：Ant 的 .ant-picker.xxx { background-color: transparent !important; } 正在生效
-    //（:where() 权重为零，压不住它），用户把业务规则 .rangePicker 的底色改成 #a43636：
-    //   改前 → .rangePicker { background-color: #a43636; }            浏览器仍显示透明
-    //   改后 → .rangePicker { background-color: #a43636 !important; }  正常生效
-    // 间距/边框/圆角/overflow/flex 不经过这里，它们在下方【出口 2/2】处理。
-    .map(item => ({ ...item, value: preserveWriteImportant(
-      resolution, item.key, item.value, writeTargets.get(item.key)) }))
+  // 【出口 1/2】普通属性：输入已在上方统一处理优先级。
   const normal = writes.length
     ? applyStyleChangeInternal({ value: writes, liveStyle, editConfig }, true)
     : { nextLiveStyle: liveStyle, applied: false }
@@ -800,7 +800,7 @@ function applyEffectiveStyleChanges(
   propertyPlans.forEach(plan => {
     const { selector, deletions, clearedKeys } = plan
     // 【出口 2/2】间距 / 边框 / 圆角 / overflow / flex：规划器先算好 style 再直接落盘，绕过上面的通用管线。
-    // 两个出口互斥（上方 writes 的 filter 已排除这五类属性），所以落盘前要按同一个判定再加工一次。
+    // 合成结果继续按原逻辑保留已有 important；三方库覆盖判断已在分流前针对本次输入完成。
     // 例：Ant 的 .ant-picker { padding-left: 0 !important; } 生效，业务规则是
     // .rangePicker { padding: 8px; }，用户把左内边距改成 12px：
     //   规划器写出 → padding: 8px 8px 8px 12px;            左侧仍被 Ant 的 0 压住
