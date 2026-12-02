@@ -1,3 +1,5 @@
+// @ts-ignore
+import { compare } from 'specificity'
 import { cssPropertyName, resolveEffectiveStyleSource } from './style-property'
 import type { StyleResolution } from './style-property'
 import { getShorthandFamily } from './style-shorthand-groups'
@@ -26,7 +28,7 @@ export function hasEffectiveImportant(
 }
 
 /**
- * 写入前的最后一道加工：当前生效声明重要时，新值保持同等优先级。
+ * 写入前保持已有 important；三方库特指度更高时，提升本次业务规则的写入值。
  * 三种情况原样返回：空值、已带 !important、落点无法承载优先级
  * （JSX inline 写不了 !important；host-fallback 可能是 inline，本次不支持）。
  */
@@ -34,7 +36,7 @@ export function preserveWriteImportant(
   resolution: Pick<StyleResolution, 'get'>,
   key: string,
   value: unknown,
-  target: Pick<StyleWriteTarget, 'selector' | 'source'> | null | undefined
+  target: (Pick<StyleWriteTarget, 'selector' | 'source'> & { candidates?: StyleWriteTarget['candidates'] }) | null | undefined
 ): unknown {
   if (value == null) return value
   // 与 preserveCascadePriority 一致：只处理可拼接的 CSS 值，其余类型原样交给后续链路。
@@ -42,5 +44,32 @@ export function preserveWriteImportant(
   if (IMPORTANT_SUFFIX.test(String(value))) return value
   if (!target?.selector || target.selector === INLINE_SELECTOR) return value
   if (target.source === 'host-fallback') return value
-  return hasEffectiveImportant(resolution, key) ? `${value} !important` : value
+  
+  if (hasEffectiveImportant(resolution, key)) return `${value} !important`
+
+  // 修复「写入地址已经正确，但新颜色仍被库的默认颜色压住」的问题。
+  // 例如输入 key = 'backgroundColor'、value = '#52c41aff'、target.selector = '.refreshButton'：
+  //   当前生效：.kwaid-btn-secondary:not(.kwaid-btn-disabled) { background-color: transparent; }
+  //   写入目标：:where(.u_ViDAQ) .pages_ScenePage_index__module__less--refreshButton { background: #fff; }
+  // 库规则的权重是 (0,2,0)，业务规则是 (0,1,0)：:not() 中的类计入权重，:where() 不计。
+  // 如果直接返回 '#52c41aff'，即使写入 .refreshButton，按钮也仍然透明。
+  // 此例返回 '#52c41aff !important'，后续写入 .refreshButton { background: #52c41aff !important; }
+  // （background 原本是纯色简写，后续执行器会保持这个写法；原本是长写时仍写 background-color。）
+  // 这会提升该属性在其他状态下的优先级，例如常规态背景可能覆盖库的 hover / disabled 背景。
+
+  // 使用选址阶段已算好的运行时权重；只拿到 { selector } 的专用规划器、没有匹配规则的
+  // class 兜底都不进入本次比较，仍按上方已有的 important 逻辑处理。
+  const writeRule = target.candidates?.find(candidate => candidate.selector === target.selector)
+  if (!writeRule?.runtimeSelector) return value
+  const overriddenByLibrary = getShorthandFamily(cssPropertyName(key)).some(property => {
+    const winner = resolveEffectiveStyleSource(resolution.get(property).candidates.filter(candidate => candidate.currentState))
+    const source = winner?.source
+    // 只提升被无业务作用域、未经 CSS Modules 还原的库规则压住的三方节点写入。
+    // 普通节点、业务规则自身生效，或业务规则的权重已经足够时，均保留输入值。
+    return source && winner?.specificity &&
+      source.target.getAttribute('data-library-source') && source.target.getAttribute('data-zone-selector') &&
+      !source.isPageStyle && !source.isComponentStyle && source.sourceSelector === source.selectorPart &&
+      compare(winner.specificity, writeRule.specificity) > 0
+  })
+  return overriddenByLibrary ? `${value} !important` : value
 }
