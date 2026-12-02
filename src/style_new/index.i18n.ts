@@ -853,9 +853,11 @@ export default i18n({
 
   // OverFlow
   overflowAuto: { zh: '自动', en: 'Auto' },
-  overflowScroll: { zh: '显示滚动条', en: 'Scroll' },
+  overflowScroll: { zh: '滚动', en: 'Scroll' },
   overflowHidden: { zh: '隐藏', en: 'Hidden' },
   overflowVisible: { zh: '显示', en: 'Visible' },
+  overflowShowScrollbar: { zh: '显示', en: 'Show' },
+  overflowHideScrollbar: { zh: '隐藏', en: 'Hide' },
   overflowPanelTitle: { zh: '内容溢出', en: 'Overflow' },
 
   // Position

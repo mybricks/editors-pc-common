@@ -3,6 +3,7 @@ import React, { CSSProperties, useCallback, useLayoutEffect, useMemo, useState }
 import {Panel, Select} from '../../components';
 import { OverflowHorizontal } from '../../icons/OverflowHorizontal';
 import { OverflowVertical } from '../../icons/OverflowVertical';
+import { Eye } from '../../icons/Eye';
 import { useEffectiveStyleValue, useStyleChange, useStyleClear, useStyleEditorContext } from '../../context';
 import { OVERFLOW_AXIS_KEYS } from '../../../core/overflow';
 
@@ -13,6 +14,7 @@ import lang from '../../../index.i18n'
 type OverFlowValueType = Partial<{
   overflowX: CSSProperties['overflowX'];
   overflowY: CSSProperties['overflowY'];
+  scrollbarWidth: string;
 }>;
 
 export interface OverFlowProps extends PanelBaseProps {
@@ -21,6 +23,7 @@ export interface OverFlowProps extends PanelBaseProps {
 }
 
 const OVERFLOW_KEYS = ['overflow', 'overflowX', 'overflowY'] as const
+const SCROLLBAR_KEYS = ['scrollbarWidth']
 
 export const OverFlow = ({ value: fallbackValue, onChange: fallbackOnChange, showTitle, collapse }: OverFlowProps) => {
   const VALUE_OPTIONS = useMemo(() => [
@@ -40,9 +43,14 @@ export const OverFlow = ({ value: fallbackValue, onChange: fallbackOnChange, sho
     }
     return (editorContext?.effectiveStyle ? effectiveValue : fallbackValue)[key]
   }
-  const value = { overflowX: readValue('overflowX'), overflowY: readValue('overflowY') }
+  const value = {
+    overflowX: readValue('overflowX'),
+    overflowY: readValue('overflowY'),
+    scrollbarWidth: readValue('scrollbarWidth'),
+  }
   const onChange = useStyleChange(fallbackOnChange)
   const { clear } = useStyleClear(OVERFLOW_KEYS, { mode: 'remove-declaration', fallbackOnChange })
+  const { clear: clearScrollbar } = useStyleClear(SCROLLBAR_KEYS, { mode: 'remove-declaration', fallbackOnChange })
   const [overflowValue, setOverflowValue] = useState<OverFlowValueType>(value)
   const [forceRenderKey, setForceRenderKey] = useState<number>(Math.random())
 
@@ -63,7 +71,7 @@ export const OverFlow = ({ value: fallbackValue, onChange: fallbackOnChange, sho
 
   useLayoutEffect(() => {
     setOverflowValue(value)
-  }, [value.overflowX, value.overflowY, editorContext?.targetDom])
+  }, [value.overflowX, value.overflowY, value.scrollbarWidth, editorContext?.targetDom])
 
   const handleAxisChange = (key: keyof OverFlowValueType, next: CSSProperties['overflowX']) => {
     const result = onChange([{ key, value: next }])
@@ -71,13 +79,38 @@ export const OverFlow = ({ value: fallbackValue, onChange: fallbackOnChange, sho
     setOverflowValue(current => ({ ...current, [key]: next }))
   }
 
+  const hideScrollbar = overflowValue.scrollbarWidth === 'none'
+
+  const handleScrollbarChange = (next: string) => {
+    if (next === 'visible') {
+      const result = clearScrollbar?.()
+      if (result?.clearUnsupported || (result && !result.applied)) return
+      setOverflowValue(current => ({
+        ...current,
+        scrollbarWidth: undefined,
+      }))
+      return
+    }
+    const result = onChange({ key: 'scrollbarWidth', value: 'none' })
+    if (result && (result.clearUnsupported || !result.applied)) return
+    setOverflowValue(current => ({
+      ...current,
+      scrollbarWidth: 'none',
+    }))
+  }
+
+  const showScrollbarConfig = overflowValue.overflowX === 'auto' || overflowValue.overflowX === 'scroll' ||
+    overflowValue.overflowY === 'auto' || overflowValue.overflowY === 'scroll'
+
   const refresh = useCallback(() => {
-    if (!clear) return
-    const result = clear()
-    if (result?.clearUnsupported || (result && !result.applied)) return
+    const result = clear?.()
+    const scrollbarResult = clearScrollbar?.()
+    if (result?.clearUnsupported || (result && !result.applied) ||
+      scrollbarResult?.clearUnsupported || (scrollbarResult && !scrollbarResult.applied)) return
     const next = {
       overflowX: editorContext?.getStyleProperty?.('overflowX').winner?.value as CSSProperties['overflowX'],
       overflowY: editorContext?.getStyleProperty?.('overflowY').winner?.value as CSSProperties['overflowY'],
+      scrollbarWidth: undefined,
     }
     setOverflowValue(next)
     setForceRenderKey(prev => prev + 1)
@@ -104,6 +137,19 @@ export const OverFlow = ({ value: fallbackValue, onChange: fallbackOnChange, sho
             />
           ))}
         </Panel.Content>
+        {showScrollbarConfig && <Panel.Content>
+          <Select
+            key={`scrollbar-${hideScrollbar}`}
+            style={{ flex: 1, minWidth: 0, padding: '0 8px' }}
+            prefix={<span className={css.tip}><Eye /></span>}
+            value={hideScrollbar ? 'hidden' : 'visible'}
+            options={[
+              { label: lang.overflowShowScrollbar, value: 'visible' },
+              { label: lang.overflowHideScrollbar, value: 'hidden' },
+            ]}
+            onChange={handleScrollbarChange}
+          />
+        </Panel.Content>}
       </React.Fragment>
     </Panel>
   )
