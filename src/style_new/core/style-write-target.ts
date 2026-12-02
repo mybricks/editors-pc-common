@@ -63,6 +63,12 @@ function collectRuleCandidates(
     candidates.push({ selector, runtimeSelector, specificity, sourceOrder: source.sourceOrder })
   })
 
+  /**
+     todo: 当只有库规则，没有业务规则时，要支持直接往业务规则写如下样式：
+      .parent :global {
+        .kwaid-btn-secondary:not(.kwaid-btn-disabled) {}
+      }
+  **/
   if (target.getAttribute('data-library-source') && target.getAttribute('data-zone-selector')) {
     // 修复「应用至全部」把库内部类选成写入地址的问题。
     // 例如源码：<Button className={styles.refreshButton}>刷新</Button>

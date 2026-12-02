@@ -674,6 +674,7 @@ function applyEffectiveStyleChanges(
   // 再交给边框规划器拆分/合并。其附带的其他方向旧值不会被一起提升。
   // null 仍是清空命令，继续走原有清除规划；背景替换等上方独立分支保持原流程。
   changes = changes.map(item => item.value == null ? item : {
+    //判断是否要加important，不是一定会加
     ...item, value: preserveWriteImportant(resolution, item.key, item.value, writeTargets.get(item.key)),
   })
   const flexKeys = getShorthandFamily('flex').map(stylePropertyKey)

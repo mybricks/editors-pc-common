@@ -1,5 +1,6 @@
 // @ts-ignore
 import { compare } from 'specificity'
+import { isPageScopedSelector } from './build-zone-selectors-from-cssom'
 import { cssPropertyName, resolveEffectiveStyleSource } from './style-property'
 import type { StyleResolution } from './style-property'
 import { getShorthandFamily } from './style-shorthand-groups'
@@ -61,15 +62,17 @@ export function preserveWriteImportant(
   // class 兜底都不进入本次比较，仍按上方已有的 important 逻辑处理。
   const writeRule = target.candidates?.find(candidate => candidate.selector === target.selector)
   if (!writeRule?.runtimeSelector) return value
-  const overriddenByLibrary = getShorthandFamily(cssPropertyName(key)).some(property => {
+  const librarySpecificities = getShorthandFamily(cssPropertyName(key)).flatMap(property => {
     const winner = resolveEffectiveStyleSource(resolution.get(property).candidates.filter(candidate => candidate.currentState))
     const source = winner?.source
-    // 只提升被无业务作用域、未经 CSS Modules 还原的库规则压住的三方节点写入。
-    // 普通节点、业务规则自身生效，或业务规则的权重已经足够时，均保留输入值。
+    // 只收集当前生效的库规则；普通节点、业务规则和无来源的属性不参与后面的权重比较。
     return source && winner?.specificity &&
       source.target.getAttribute('data-library-source') && source.target.getAttribute('data-zone-selector') &&
-      !source.isPageStyle && !source.isComponentStyle && source.sourceSelector === source.selectorPart &&
-      compare(winner.specificity, writeRule.specificity) > 0
+      !source.isPageStyle && !source.isComponentStyle && source.sourceSelector === source.selectorPart
+      ? [winner.specificity] : []
   })
+  // 只处理「库规则生效 → 写入业务规则」：业务地址带页面作用域，或由组件作用域 / CSS Modules 还原。
+  if (!librarySpecificities.length || (writeRule.selector === writeRule.runtimeSelector && !isPageScopedSelector(writeRule.runtimeSelector))) return value
+  const overriddenByLibrary = librarySpecificities.some(specificity => compare(specificity, writeRule.specificity) > 0)
   return overriddenByLibrary ? `${value} !important` : value
 }
