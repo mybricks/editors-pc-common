@@ -99,10 +99,12 @@ const BACKGROUND_INITIAL_VALUES: Record<string, string[]> = {
  * 取消配置与 clear-effective-style 共用级联保护：存在后备来源时写 unset，
  * 没有后备来源时才删除当前声明；简写删除必须同源安全拆分。
  * 预检与执行共用此计划，面板不需要理解 selector、简写或 JSX 写入限制。
+ * tab 只用于识别库样式覆盖：原四参数调用不会生成库覆盖计划。
+ * 例如普通 .box { color: red } 的取消配置仍删除 color，不会因新增参数改成 unset。
  */
 export function createStyleRemovalPlan(
   keys: readonly string[], resolution: StyleResolution, target: HTMLElement | null,
-  liveStyle: Record<string, any> = {}
+  liveStyle: Record<string, any> = {}, tab?: ZoneTab
 ): StyleRemovalPlan {
   const blocked = (disabledReason: string): StyleRemovalPlan => ({ groups: [], canClear: false, disabledReason })
   const requested = new Set(keys.flatMap(key => {
@@ -138,8 +140,29 @@ export function createStyleRemovalPlan(
   const handledKeys = new Set<string>()
   const explicitProperties = new Set(keys.map(cssPropertyName))
   const explicitWholeFamilies = wholeFamilies.filter(name => explicitProperties.has(name))
+  // 例：普通 .box { color:red } 没有库标记，直接走下方原删除流程，不创建额外清除计划。
+  const isLibraryClear = !!(tab && target?.getAttribute('data-library-source') && target.getAttribute('data-zone-selector'))
+  if (isLibraryClear) {
+    // 例：库提供 border，业务 .perspective 写了四条 border-top/right/bottom/left !important。
+    // 输入 ['border']，收集到的 group 为 style: { border: 'unset !important' } + 旧四边的 deletions。
+    // 只接收 overridesLibrary 计划；普通属性没有该标记，仍由下方原删除/拆分流程处理。
+    // 此处仅生成 groups，后面的 JSX 校验、整次操作的拦截以及实际提交方式都继续共用。
+    const clearPlans = createBatchStyleClearPlans(keys, resolution, target, tab, explicitWholeFamilies)
+    for (const plan of clearPlans) {
+      if (!plan.overridesLibrary || (plan.action !== 'write-unset' && plan.action !== 'delete')) continue
+      const group = groups.get(plan.selector) || { selector: plan.selector, style: {}, deletions: [] }
+      if (plan.action === 'delete') group.deletions.push(plan.key)
+      else group.style[plan.key] = plan.value
+      groups.set(plan.selector, group)
+      getShorthandFamily(cssPropertyName(plan.key)).forEach(name => handledKeys.add(stylePropertyKey(name)))
+    }
+  }
   for (const family of explicitWholeFamilies) {
+    // 例：清除 padding 时只有 padding-left 来自库，上方已处理左边；这里跳过整条 padding，
+    // 其余方向留给下方逐项流程，避免整组删除覆盖刚生成的左边计划。
+    // 原来的整组跳过条件保留；只有本次三方库清除才额外检查“部分成员已处理”。
     if (handledKeys.has(stylePropertyKey(family))) continue
+    if (isLibraryClear && getShorthandFamily(family).some(name => handledKeys.has(stylePropertyKey(name)))) continue
     const property = resolution.get(family)
     if (family === 'border') {
       const familyKeys = getShorthandFamily(family).map(stylePropertyKey)
@@ -685,23 +708,42 @@ function applyEffectiveStyleChanges(
   // 属性属于 margin 或 padding、且当前值按 JSX style 处理时，才走内联源码的清除方式；预览不算。
   const isInlineSpacing = (item: StyleChangeItem) =>
     !!getBoxSpacingProperty(item.key) && isSourceInline(resolution.get(item.key).winner)
-  // 内联四方向属性由专用规划器一起处理 unset 和简写拆分。
-  const shouldUseCascadeClearPlan = (item: StyleChangeItem) =>
-    item.value === null &&
-    !(replacingFlex && flexKeys.includes(item.key)) &&
-    !isBorderProperty(item.key) &&
-    !(isBorderRadiusProperty(item.key) && resolution.get(item.key).winner?.inline) &&
-    !isInlineSpacing(item) &&
-    hasFallbackStyleCandidate(resolution.get(item.key))
+  // 输入 [{ key: 'borderLeftWidth', value: null }] 是纯清除，允许生成业务 unset 计划。
+  // 输入 flex:null 并同时设置 flexGrow/flexShrink/flexBasis（如 2/0/0%）是混合替换，
+  // clearTab 为 undefined，null 继续删除冲突声明；
+  // 普通数值修改也不进入，前面的选址、important 处理及后面的专用规划器保持原路径。
+  // 普通节点和混合替换都不创建 clearTab，下面直接执行原来的分流条件。
+  let clearTab: ZoneTab | undefined
+  if (target?.getAttribute('data-library-source') && target.getAttribute('data-zone-selector') &&
+    changes.every(item => item.value === null)) {
+    clearTab = tab
+  }
+  // 例：borderLeftWidth:null 命中库样式时，通用清除计划负责写业务 unset !important；
+  // 该项不再交给边框规划器按 winner.label 修改库规则。
+  // 普通 .box 的 borderLeftWidth:null 没有 overridesLibrary，继续下方原判断和原专用规划器。
+  const shouldUseCascadeClearPlan = (item: StyleChangeItem) => {
+    if (item.value === null && clearTab &&
+      createStyleClearPlan(target, [], clearTab, item.key, { resolution }).overridesLibrary) return true
+    // 内联四方向属性由专用规划器一起处理 unset 和简写拆分。
+    return item.value === null &&
+      !(replacingFlex && flexKeys.includes(item.key)) &&
+      !isBorderProperty(item.key) &&
+      !(isBorderRadiusProperty(item.key) && resolution.get(item.key).winner?.inline) &&
+      !isInlineSpacing(item) &&
+      hasFallbackStyleCandidate(resolution.get(item.key))
+  }
   const specializedChanges = changes.filter(item => !shouldUseCascadeClearPlan(item))
   // 先预检整个用户动作，避免清空不可执行却先修改了共享图层。
+  // 例：同批清除库 color 和不可写的 JSX width，仍先检查完整 plans，失败时两项都不提交。
+  // 混合 set/null 时 clearTab 为 undefined，批量规划器不会生成额外的库覆盖计划。
   const plans = createBatchStyleClearPlans(
     changes.filter(item => item.value === null && (shouldUseCascadeClearPlan(item) || (
       !sideClearKeys.has(item.key) && !isInlineSpacing(item) && !isBorderProperty(item.key) && !isBorderRadiusProperty(item.key) &&
       !(replacingFlex && flexKeys.includes(item.key))
     ))).map(item => item.key),
     resolution,
-    target
+    target,
+    clearTab
   )
   const flexWrites = replacingFlex ? changes.filter(item => flexKeys.includes(item.key) && item.value != null) : []
   const flexSelector = flexWrites.length ? writeTargets.get(flexWrites[0].key)?.selector || '' : ''
@@ -1115,7 +1157,9 @@ function applyStyleChangeInternal({
   if (removeKeys) {
     if (!activeZoneTab) return { nextLiveStyle: liveStyle, applied: false, clearApplied: false, clearUnsupported: true }
     const resolution = getStyleResolution(activeZoneTab, realTargetDom)
-    const plan = createStyleRemovalPlan(removeKeys, resolution, realTargetDom, liveStyle)
+    // 例：减号传入 removeKeys:['border']，使用与面板预检相同的 tab 生成业务覆盖计划。
+    // 普通节点仍生成原删除计划；继续交给原 applyStyleRemoval，提交、缓存清理和通知顺序不变。
+    const plan = createStyleRemovalPlan(removeKeys, resolution, realTargetDom, liveStyle, activeZoneTab)
     const result = applyStyleRemoval(plan, liveStyle, resolution, realTargetDom, editConfig, zoneWriteTargets)
     if (result.applied) {
       importantPriorityCache?.clear()
@@ -1163,6 +1207,14 @@ function applyStyleChangeInternal({
   // 单独编辑虽然不走批量写入，清除时仍要查当前选中的 Tab，不能退回常规态。
   // 例如在 Hover 清除 margin，要查 Hover 自己的配置；常规态的 margin-left: unset 不代表 Hover 左边也已清除。
   const clearSourceTab: ZoneTab | null = editOptions?.zoneTab ?? activeZoneTab
+  // 例：单独清除 .row:nth-child(2) .perspective 的 border，传入该选择器计算 unset 的实际权重。
+  // 仅有源码标记的三方组件、单独编辑且全部是 clear 命令时创建上下文。
+  // 普通节点和 border:'5px solid' 混合单边清理都跳过，继续原 authoredFamily 保护。
+  let clearWriteContext: { resolution: StyleResolution; soloSelector?: string } | undefined
+  if (isSoloEditWrite && clearSourceTab && normalRawItems.length === 0 &&
+    realTargetDom?.getAttribute('data-library-source') && realTargetDom.getAttribute('data-zone-selector')) {
+    clearWriteContext = { resolution: getStyleResolution(clearSourceTab, realTargetDom), soloSelector: selector }
+  }
   const clearPlans = clearResolution
     ? createBatchStyleClearPlans(
       clearItems.map(item => item.key),
@@ -1186,6 +1238,16 @@ function applyStyleChangeInternal({
     })
     for (let i = 0; i < clearPlans.length; i += 1) {
       const plan = clearPlans[i]
+      if (clearWriteContext) {
+        const businessPlan = createStyleClearPlan(realTargetDom, zoneTabs, clearSourceTab, plan.key, clearWriteContext)
+        if (businessPlan.overridesLibrary) {
+          // 输入单独规则 .row:nth-child(2) .perspective：只在这个地址写 unset，保留共用 .perspective。
+          // 新值已按单独规则的实际权重计算，不能再被下方 winner.important 改回普通 unset。
+          // 普通节点或无库后备样式时没有此标记，继续原 noop/unsupported、authoredFamily 和优先级判断。
+          clearPlans[i] = businessPlan
+          continue
+        }
+      }
       if (plan.action === 'noop' || plan.action === 'unsupported') continue
       if (authoredFamily.has(cssPropertyName(plan.key))) continue
       // 反过来也一样：写的是长写（如 borderTop）时，不清整个简写（border）

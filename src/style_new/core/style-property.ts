@@ -8,6 +8,8 @@ import {
 } from './style-shorthand-groups'
 import type { ZoneSourceRule, ZoneTab } from './zone-tab'
 import { expandBorderShorthand, expandFourShorthand, expandTwoShorthand } from './shorthand-normalizer'
+import { createStyleWriteTargetResolver } from './style-write-target'
+import { preserveWriteImportant } from './write-priority'
 import { normalizeBackgroundLonghandValue } from '../StyleEditor/helper/background-longhand'
 
 export const cssPropertyName = (key: string) => key.startsWith('--')
@@ -27,6 +29,12 @@ export type StyleSourceCandidate = {
 }
 
 export type StyleClearPlan = {
+  /**
+   * 例：库 color 被改写为 .perspective { color: unset !important } 时为 true，
+   * 分组和单独编辑据此保留业务地址/优先级。普通 .box 的 color 删除计划不带此标记，仍走原分支。
+   * 标记属于本次生成的计划，不修改 resolution 中缓存的原 clearPlan，也不是跨操作的开关。
+   */
+  overridesLibrary?: true
   key: string
   winner: StyleSourceCandidate | null
   candidates: StyleSourceCandidate[]
@@ -393,23 +401,75 @@ export type StyleResolution = ReturnType<typeof createStyleResolution>
  * 有后备来源时用 unset 阻止低优先级样式重新生效；同源且同优先级的 Margin 四边可合并为简写。
  * CSSOM 会合成/拆开简写，不能用 item() 判断源码究竟写了 margin 还是四条长写，
  * 因此同时清理该组所有写法；部分清空仍保留 unset，避免删除未选中的配置。
+ * 原三参数调用不生成库覆盖计划，仍使用原 BATCH_CLEAR_SHORTHANDS 合并范围。
+ * 整组取消传 explicitShorthands:['border'] 才合并为 border；传 [] 则保留逐项写法，
+ * 例如只列出 borderTopWidth 等长写时仍输出这些长写，避免改变原取消配置入口的写入形状。
  */
 export function createBatchStyleClearPlans(
   keys: readonly string[],
   resolution: StyleResolution,
-  target: HTMLElement | null
+  target: HTMLElement | null,
+  tab?: ZoneTab,
+  explicitShorthands?: readonly string[]
 ): StyleClearPlan[] {
+  // 例：普通 .box 清除 margin 时，不准备库覆盖计划，并保持原合并范围、读取顺序。
+  // 只有带源码标记的三方组件才进入新增分支；具体属性仍由 overridesLibrary 确认。
+  const isLibraryClear = !!(tab && target?.getAttribute('data-library-source') && target.getAttribute('data-zone-selector'))
+  const shorthands = isLibraryClear ? explicitShorthands ?? BATCH_CLEAR_SHORTHANDS : BATCH_CLEAR_SHORTHANDS
   let plannedKeys = Array.from(new Set(keys.flatMap(key => {
     const property = cssPropertyName(key)
-    return BATCH_CLEAR_SHORTHANDS.includes(property)
+    return shorthands.includes(property)
       ? STYLE_SHORTHANDS[property].map(stylePropertyKey)
       : [stylePropertyKey(property)]
   })))
+  let clearPlans: Map<string, StyleClearPlan> | undefined
+  if (isLibraryClear) {
+    // 例：库 paddingLeft 同时参与整组检查和最终逐项输出，共用本轮生成的计划。
+    // Map 只用于本次三方库清除；普通节点不创建 Map，继续在原位置读取 resolution。
+    clearPlans = new Map(plannedKeys.map(key => [key,
+      createStyleClearPlan(target, [], tab!, key, { resolution }),
+    ] as const))
+  }
   const deletes: StyleClearPlan[] = []
 
-  BATCH_CLEAR_SHORTHANDS.forEach(property => {
+  // 例：取消 ['border'] 可检查整个 border；explicitShorthands:[] 不把十二条长写合成 border。
+  // 未传该参数的原批量入口仍按 BATCH_CLEAR_SHORTHANDS 的原顺序检查。
+  shorthands.forEach(property => {
     const longhands = STYLE_SHORTHANDS[property].map(stylePropertyKey)
     if (!longhands.every(longhand => plannedKeys.includes(longhand))) return
+
+    if (isLibraryClear) {
+      const overrides = longhands.map(key => {
+        const plan = clearPlans!.get(key)!
+        return plan.overridesLibrary && plan.action === 'write-unset' ? plan : null
+      })
+      // 例：库提供 margin-left 时，这组才有覆盖计划；普通 .box { margin: 8px } 没有该标记，
+      // 直接继续下方原来的后备来源判断、整组删除及 JSX 拆分，不进入新增合并分支。
+      if (overrides.some(Boolean)) {
+        // 例：显式取消 margin，某一边已有 !important，则整个 margin 的 unset 保留 important。
+        // 逐项清除时，四边必须写到同一选择器且值/优先级一致才合并；不同来源或优先级仍逐项输出。
+        const mergedPlan = explicitShorthands && tab
+          ? createStyleClearPlan(target, [], tab, property, { resolution }) : overrides[0]
+        if (mergedPlan?.overridesLibrary && mergedPlan.action === 'write-unset' && overrides.every(plan =>
+          plan?.selector === mergedPlan.selector && (explicitShorthands !== undefined || plan.value === mergedPlan.value)
+        )) {
+          // 输入四边的业务覆盖计划，合并为 .perspective { border: unset !important; }。
+          // 同规则旧 border-top/right/bottom/left 必须先删，否则同优先级的旧声明仍可能覆盖新 border。
+          // 只清一边时不会进入整个 border 的分支，也不会删除另外三边或 border-radius。
+          // 旧声明还须命中当前状态和 mergedPlan.selector；删除只提交到该业务选择器，不向其他选择器写删除操作。
+          getShorthandFamily(property).filter(name => name !== property).forEach(name => {
+            const current = resolution.get(name)
+            if (current.candidates.some(candidate => candidate.currentState && candidate.label === mergedPlan.selector)) {
+              deletes.push({ ...mergedPlan, key: stylePropertyKey(name), action: 'delete', value: null })
+            }
+          })
+          deletes.push({ ...mergedPlan, key: stylePropertyKey(property) })
+          plannedKeys = plannedKeys.filter(key => !longhands.includes(key))
+        }
+        // 目标/优先级不同或只覆盖部分成员时保留逐项计划，不用原整组删除逻辑改写库来源。
+        return
+      }
+    }
 
     const longhandProperties = longhands.map(longhand => resolution.get(longhand))
     const hasFallbackSource = longhandProperties.some(hasFallbackStyleCandidate)
@@ -531,6 +591,10 @@ export function createBatchStyleClearPlans(
     })
   })
 
+  if (isLibraryClear) {
+    return [...plannedKeys.map(key => clearPlans!.get(key)!), ...deletes]
+  }
+  // 普通节点沿用原返回路径：在整组处理结束后查询剩余项，不提前生成或替换它们的计划。
   return [
     ...plannedKeys.map(key => resolution.get(key).clearPlan),
     ...deletes,
@@ -553,7 +617,62 @@ export function collectStyleSourceCandidates(target: HTMLElement | null, tabs: Z
   const current = tab || tabs.find(item => !item.pseudo)
   return current ? getStyleResolution(current, target).get(key).candidates : []
 }
-export function createStyleClearPlan(target: HTMLElement | null, tabs: ZoneTab[], tab: ZoneTab | null, key: string): StyleClearPlan {
+export function createStyleClearPlan(
+  target: HTMLElement | null, tabs: ZoneTab[], tab: ZoneTab | null, key: string,
+  writeContext?: { resolution: StyleResolution; soloSelector?: string }
+): StyleClearPlan {
   const current = tab || tabs.find(item => !item.pseudo)
-  return current ? getStyleResolution(current, target).get(key).clearPlan : planClear(key, [], target)
+  // 例：普通 <div className={styles.box} /> 清除 color，直接执行原查询分支。
+  // 原读取调用、混合 set/null 不传 writeContext；缺少任一标记也沿用原计划。
+  if (!writeContext || !target?.getAttribute('data-library-source') ||
+    !target.getAttribute('data-zone-selector')) {
+    return current ? getStyleResolution(current, target).get(key).clearPlan : planClear(key, [], target)
+  }
+  if (!current) return planClear(key, [], target)
+  const { resolution, soloSelector } = writeContext
+  const plan = resolution.get(key).clearPlan
+  const property = cssPropertyName(key)
+  const inlineProperties = readInlineStyleProperties(target)
+  // 例：<Button style={{ border: '1px solid red' }} /> 清除 border，仍返回原 JSX 计划，
+  // 由原源码范围校验和内联删除/拆分处理，不把这条 JSX style 改成 class 中的 unset !important。
+  if (getShorthandFamily(property).some(name => inlineProperties.has(name))) return plan
+
+  // 1. 沿用正常修改样式的选址，只接受已有业务规则，例如源码中的 .perspective。
+  // 只有 .kwaid-btn 库规则或选址结果是 host-fallback 时，返回原计划，不新造业务 class 或改变宿主路径。
+  const resolveWriteTarget = createStyleWriteTargetResolver(current, target, resolution)
+  const writeTarget = resolveWriteTarget(key)
+  const hasBusinessTarget = current.sourceRules.some(source => source.sourceSelector === writeTarget.selector &&
+    (source.isPageStyle || source.isComponentStyle || source.sourceSelector !== source.selectorPart))
+  if (writeTarget.source === 'host-fallback' || !hasBusinessTarget) return plan
+
+  // 2. 每个成员都能清除、都有库默认值、且写到同一业务规则，才可以一起覆盖。
+  // 例如只剩 border-left 需要清除时，不能写整个 border: unset，抹掉另外三边。
+  const members = STYLE_SHORTHANDS[property] || [property]
+  for (const name of members) {
+    const { winner, candidates, clearPlan } = resolution.get(name)
+    // 例：.perspective 已是 border-left-width:unset，或 JSX 属性原本为 unsupported，继续返回原计划。
+    // 没有当前状态声明也不补写，因此重复清除、原不可写项、常规态与 Hover 的边界仍保留。
+    if (!winner?.currentState || clearPlan.action === 'unsupported' || /^unset$/i.test(winner.value.trim())) return plan
+    // 例：业务 border-color:red !important 当前赢过库 gray，删除业务值后库仍会接管，需查全部候选。
+    // 仅业务 .perspective { color:red }、库没有 color 时，本项没有库候选，下面返回原删除计划。
+    const hasLibraryDefault = candidates.some(candidate => {
+      const source = candidate.source
+      return candidate.currentState && source && !source.isPageStyle && !source.isComponentStyle &&
+        source.sourceSelector === source.selectorPart
+    })
+    // 例：margin-left 写到 .left、margin-right 写到 .right，不能合成一次业务 margin 覆盖；
+    // 返回原计划，让外层继续按各成员生成计划，避免把原本不同的写入地址强行合并。
+    if (!hasLibraryDefault || resolveWriteTarget(stylePropertyKey(name)).selector !== writeTarget.selector) return plan
+  }
+
+  // 3. 单独编辑只换写入地址；unset 的优先级仍由正常写入方法计算。
+  const destination = soloSelector ? resolveWriteTarget(key, { selector: soloSelector }) : writeTarget
+  // JSX：<Button className={styles.perspective} />；库 CSS：.kwaid-btn:not(.disabled) { border: 1px solid gray; }
+  // 输入清除 border，输出 .perspective { border: unset !important; }，用业务规则屏蔽库默认值。
+  // 地址与 important 复用正常修改样式的实现；整组的旧声明删除、分组和提交仍由原规划器完成。
+  // 单独规则权重已足够且没有原 important 时仍输出 unset；不统一加 important，也不改动普通 set 的处理。
+  return {
+    ...plan, key: stylePropertyKey(property), action: 'write-unset', overridesLibrary: true, selector: destination.selector!,
+    value: preserveWriteImportant(resolution, key, 'unset', destination) as 'unset' | 'unset !important',
+  }
 }
