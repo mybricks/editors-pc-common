@@ -1,10 +1,12 @@
 import React, { CSSProperties, useCallback, useEffect, useMemo, useState } from 'react'
 
 import { Panel, Select } from '../../components'
+import { CursorIcon } from '../../icons/CursorIcon'
 import { useEffectiveStyleValue, useStyleChange, useStyleEditorContext } from '../../context'
 
 import type { ChangeEvent, PanelBaseProps } from '../../type'
 import lang from '../../../index.i18n'
+import css from './index.less'
 
 interface CursorProps extends PanelBaseProps {
   value: CSSProperties
@@ -37,6 +39,7 @@ export function Cursor ({onChange: fallbackOnChange, config, showTitle, collapse
   const cursorValue = hasConfiguredCursor && !/^inherit$/i.test(String(value?.cursor).trim())
     ? value?.cursor
     : undefined
+  const [selectedCursorValue, setSelectedCursorValue] = useState<CSSProperties['cursor'] | undefined>(cursorValue)
   // 自定义光标（如 cursor: url("data:image/svg+xml;base64,...") ...）不在预置选项中，
   // 若直接把这段超长原始字符串丢给 Select 展示，会被截断成一堆看似乱码的字符。
   // 这里临时补一个"自定义"选项，让 Select 能匹配到，展示为友好文案，完整值通过 tip 提示。
@@ -46,6 +49,12 @@ export function Cursor ({onChange: fallbackOnChange, config, showTitle, collapse
   const options = isCustomCursor
     ? [{label: lang.cursorCustom, value: cursorValue}, ...CURSOR_OPTIONS]
     : CURSOR_OPTIONS
+  const normalizedCursorValue = typeof selectedCursorValue === 'string'
+    ? selectedCursorValue.replace(/\s*!important\s*$/i, '').trim().toLowerCase()
+    : ''
+  const selectedCursorType = CURSOR_OPTIONS.some(({ value }) => value === normalizedCursorValue)
+    ? normalizedCursorValue as 'help' | 'pointer' | 'text' | 'not-allowed' | 'default'
+    : 'default'
   const tip = isCustomCursor
     ? `{content:'${lang.cursorCustom}: ${
         cursorValue.length > MAX_TIP_LENGTH ? `${cursorValue.slice(0, MAX_TIP_LENGTH)}...` : cursorValue
@@ -53,6 +62,7 @@ export function Cursor ({onChange: fallbackOnChange, config, showTitle, collapse
     : undefined
 
   useEffect(() => {
+    setSelectedCursorValue(cursorValue)
     if (isReset && cursorValue != null) {
       setIsReset(false)
     }
@@ -60,6 +70,7 @@ export function Cursor ({onChange: fallbackOnChange, config, showTitle, collapse
 
   const refresh = useCallback(() => {
     onChange({ key: 'cursor', value: null })
+    setSelectedCursorValue(undefined)
     setIsReset(true)
     setForceRenderKey(prev => prev + 1)
   }, [onChange])
@@ -69,11 +80,16 @@ export function Cursor ({onChange: fallbackOnChange, config, showTitle, collapse
       <Panel.Content>
         <React.Fragment key={forceRenderKey}>
           <Select
-            style={{padding: 0, paddingRight: 12 }}
+            style={{padding: '0 8px', paddingRight: 12 }}
             value={isReset ? undefined : cursorValue}
+            prefix={selectedCursorValue ? <span className={css.cursorPrefix}><CursorIcon type={selectedCursorType} /></span> : undefined}
+            labelClassName={`${css.leftLabel}${selectedCursorType === 'help' ? ` ${css.helpLabel}` : ''}`}
             options={options}
             tip={tip}
-            onChange={(value) => onChange({key: 'cursor', value})}
+            onChange={(value) => {
+              setSelectedCursorValue(value)
+              onChange({key: 'cursor', value})
+            }}
           />
         </React.Fragment>
       </Panel.Content>

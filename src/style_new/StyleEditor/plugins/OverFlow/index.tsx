@@ -131,6 +131,7 @@ export const OverFlow = ({ value: fallbackValue, onChange: fallbackOnChange, sho
                 </span>
               }
               value={overflowValue[key]}
+              labelClassName={css.leftLabel}
               labelStyle={overflowValue[key] == null ? { color: '#333333', opacity: 1 } : undefined}
               options={VALUE_OPTIONS}
               onChange={(val) => handleAxisChange(key, val)}
@@ -143,6 +144,8 @@ export const OverFlow = ({ value: fallbackValue, onChange: fallbackOnChange, sho
             style={{ flex: 1, minWidth: 0, padding: '0 8px' }}
             prefix={<span className={css.tip}><Eye /></span>}
             value={hideScrollbar ? 'hidden' : 'visible'}
+            labelClassName={css.leftLabel}
+            tip={lang.overflowScrollbarTip}
             options={[
               { label: lang.overflowShowScrollbar, value: 'visible' },
               { label: lang.overflowHideScrollbar, value: 'hidden' },
