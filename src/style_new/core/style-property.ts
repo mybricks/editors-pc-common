@@ -48,6 +48,15 @@ export function isSourceInline(candidate: StyleSourceCandidate | null): boolean 
   return !!candidate?.inline && candidate.label === 'inline'
 }
 
+/**
+ * 输入当前 Tab 和 <button data-library-source="@kwai-design/web-react" data-zone-selector='[".perspective"]'>，返回 true。
+ * 缺少 Tab、选中节点或任一标记时返回 false；普通 <div class="box"> 仍走原清空路径。
+ * 统一三方清空的入口判断，并确认 Tab 已存在；是否纯清空和有可写业务规则，仍由后续判断决定。
+ */
+export function isLibraryStyleTarget(target: HTMLElement | null, tab: ZoneTab | null | undefined): tab is ZoneTab {
+  return !!(tab && target?.getAttribute('data-library-source') && target.getAttribute('data-zone-selector'))
+}
+
 export type StyleProperty = {
   winner: StyleSourceCandidate | null
   candidates: StyleSourceCandidate[]
@@ -397,6 +406,24 @@ export function createStyleResolution(tab: ZoneTab, target: HTMLElement | null =
 export type StyleResolution = ReturnType<typeof createStyleResolution>
 
 /**
+ * 为批量 clear-effective-style 请求生成 StyleClearPlan[]，处理简写展开、整组清空及旧声明的删除。
+ * 普通属性使用 resolution 中的原计划；三方库分支调用 createStyleClearPlan 计算业务覆盖计划。
+ * 返回的是逐条 action / selector / value 列表；groups 的汇总和整次操作能否提交由调用方处理。
+ * 除 clear-effective-style 入口外，createStyleRemovalPlan 也会调用本方法，但只接收三方库覆盖结果。
+ * 下面演示本方法的“单项合并为整组”：带源码标记的三方按钮，
+ * 库 .kwaid-btn:not(.disabled) { border: 1px solid gray; }，业务 .perspective { padding: 8px; }。
+ * 输入：keys = ['border']，explicitShorthands = ['border']，其余参数为该按钮及对应的 resolution、tab。
+ * 先展开为 borderTopWidth / borderTopStyle / borderTopColor 等十二项，逐项生成业务 unset 计划；
+ * 确认四边可一起覆盖后，合并成 border。输出如下（省略 winner、candidates 来源信息）：
+ * [{
+ *   key: 'border',
+ *   action: 'write-unset',
+ *   selector: '.perspective',
+ *   value: 'unset !important',
+ *   overridesLibrary: true
+ * }]
+ * 本例没有旧业务边框，因此没有额外的 delete 计划；返回一条 border 计划，而非十二条单项计划。
+ *
  * 整组恢复默认时，无后备来源才删除 winning source 内的整个属性族。
  * 有后备来源时用 unset 阻止低优先级样式重新生效；同源且同优先级的 Margin 四边可合并为简写。
  * CSSOM 会合成/拆开简写，不能用 item() 判断源码究竟写了 margin 还是四条长写，
@@ -414,7 +441,7 @@ export function createBatchStyleClearPlans(
 ): StyleClearPlan[] {
   // 例：普通 .box 清除 margin 时，不准备库覆盖计划，并保持原合并范围、读取顺序。
   // 只有带源码标记的三方组件才进入新增分支；具体属性仍由 overridesLibrary 确认。
-  const isLibraryClear = !!(tab && target?.getAttribute('data-library-source') && target.getAttribute('data-zone-selector'))
+  const isLibraryClear = isLibraryStyleTarget(target, tab)
   const shorthands = isLibraryClear ? explicitShorthands ?? BATCH_CLEAR_SHORTHANDS : BATCH_CLEAR_SHORTHANDS
   let plannedKeys = Array.from(new Set(keys.flatMap(key => {
     const property = cssPropertyName(key)
@@ -617,18 +644,37 @@ export function collectStyleSourceCandidates(target: HTMLElement | null, tabs: Z
   const current = tab || tabs.find(item => !item.pseudo)
   return current ? getStyleResolution(current, target).get(key).candidates : []
 }
+
+/**
+ * 决定一个属性如何清空：返回 delete / write-unset / noop / unsupported 计划，不执行写入。
+ * 示例：带源码标记的三方按钮，库 .kwaid-btn:not(.disabled) { border: 1px solid gray; }，
+ * 业务 .perspective { padding: 8px; }。批量方法展开 border 后，本次查询其中的左边宽度。
+ * 输入：key = 'borderLeftWidth'，target 为按钮，tab 收集上述规则，tabs = []，writeContext = { resolution }。
+ * 输出如下（省略 winner、candidates 来源信息）：
+ * {
+ *   key: 'borderLeftWidth',
+ *   action: 'write-unset',
+ *   selector: '.perspective',
+ *   value: 'unset !important',
+ *   overridesLibrary: true
+ * }
+ * 含义：应在业务 .perspective 写 border-left-width: unset !important，不能去删除库里的边框。
+ * 此处只决定这一项；其它边的计划及整组 border 的合并由 createBatchStyleClearPlans 处理。
+ * 普通节点或未传 writeContext 时仍返回原清空计划；不统一写 unset，也不统一加 important。
+ */
 export function createStyleClearPlan(
-  target: HTMLElement | null, tabs: ZoneTab[], tab: ZoneTab | null, key: string,
+  target: HTMLElement | null, 
+  tabs: ZoneTab[], 
+  tab: ZoneTab | null, 
+  key: string,
   writeContext?: { resolution: StyleResolution; soloSelector?: string }
 ): StyleClearPlan {
   const current = tab || tabs.find(item => !item.pseudo)
   // 例：普通 <div className={styles.box} /> 清除 color，直接执行原查询分支。
-  // 原读取调用、混合 set/null 不传 writeContext；缺少任一标记也沿用原计划。
-  if (!writeContext || !target?.getAttribute('data-library-source') ||
-    !target.getAttribute('data-zone-selector')) {
+  // 原读取调用、混合 set/null 不传 writeContext；缺少 Tab 或任一标记也沿用原计划。
+  if (!writeContext || !isLibraryStyleTarget(target, current)) {
     return current ? getStyleResolution(current, target).get(key).clearPlan : planClear(key, [], target)
   }
-  if (!current) return planClear(key, [], target)
   const { resolution, soloSelector } = writeContext
   const plan = resolution.get(key).clearPlan
   const property = cssPropertyName(key)

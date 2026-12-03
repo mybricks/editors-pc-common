@@ -17,7 +17,7 @@ import { buildSoloSelector } from './build-solo-selector'
 import type { ZoneTab } from './zone-tab'
 import {
   collectStyleSourceCandidates, createBatchStyleClearPlans, createStyleClearPlan,
-  cssPropertyName, getStyleResolution, isSourceInline,
+  cssPropertyName, getStyleResolution, isSourceInline, isLibraryStyleTarget,
   hasFallbackStyleCandidate, readInlineStyleProperties, readStaticInlineStyleInfo, resolveEffectiveStyleSource,
 } from './style-property'
 import type { StyleClearPlan, StyleResolution } from './style-property'
@@ -96,15 +96,42 @@ const BACKGROUND_INITIAL_VALUES: Record<string, string[]> = {
 }
 
 /**
- * 取消配置与 clear-effective-style 共用级联保护：存在后备来源时写 unset，
+ * removeKeys（取消配置）入口的完整计划：处理整组/单项清空、简写拆分及 JSX 源码范围等校验，
+ * 最终返回按 selector 分组的 groups 和整次操作能否执行的 canClear，不直接写 Less。
+ * 当前调用关系：
+ * createStyleRemovalPlan
+ *   → 三方库分支：createBatchStyleClearPlans → createStyleClearPlan，生成业务覆盖计划。
+ *     只接收带 overridesLibrary 的结果；其余属性仍由本方法的原整组/逐项流程处理。
+ *   → 合并结果并校验整次操作，返回 groups，由 applyStyleRemoval 提交。
+ * 因此本方法仍有自己的删除/拆分逻辑，并非所有请求都转交给 Batch 后只做分组。
+ *
+ * 示例 JSX：<Button className={styles.perspective}>编辑</Button>，节点带 data-library-source / data-zone-selector 标记。
+ * 库 CSS：.kwaid-btn:not(.disabled) { border: 1px solid gray; }
+ * 业务 Less：.perspective { padding: 8px; }，没有业务 border 声明。
+ * 输入：keys = ['border']，liveStyle = {}，target 为按钮，tab 收集上述两条规则，resolution 提供属性来源。
+ * 输出：{
+ *   canClear: true,
+ *   groups: [{
+ *     selector: '.perspective',
+ *     style: { border: 'unset !important' },
+ *     deletions: []
+ *   }]
+ * }
+ * 本例没有旧业务 border 需要删除，所以 deletions 为空；执行后业务规则变为：
+ * .perspective { padding: 8px; border: unset !important; }，用业务覆盖屏蔽库边框。
+ *
+ * 本方法也遵循级联保护：存在后备来源时写 unset，
  * 没有后备来源时才删除当前声明；简写删除必须同源安全拆分。
  * 预检与执行共用此计划，面板不需要理解 selector、简写或 JSX 写入限制。
  * tab 只用于识别库样式覆盖：原四参数调用不会生成库覆盖计划。
  * 例如普通 .box { color: red } 的取消配置仍删除 color，不会因新增参数改成 unset。
  */
 export function createStyleRemovalPlan(
-  keys: readonly string[], resolution: StyleResolution, target: HTMLElement | null,
-  liveStyle: Record<string, any> = {}, tab?: ZoneTab
+  keys: readonly string[], 
+  resolution: StyleResolution, 
+  target: HTMLElement | null,
+  liveStyle: Record<string, any> = {}, 
+  tab?: ZoneTab
 ): StyleRemovalPlan {
   const blocked = (disabledReason: string): StyleRemovalPlan => ({ groups: [], canClear: false, disabledReason })
   const requested = new Set(keys.flatMap(key => {
@@ -141,7 +168,7 @@ export function createStyleRemovalPlan(
   const explicitProperties = new Set(keys.map(cssPropertyName))
   const explicitWholeFamilies = wholeFamilies.filter(name => explicitProperties.has(name))
   // 例：普通 .box { color:red } 没有库标记，直接走下方原删除流程，不创建额外清除计划。
-  const isLibraryClear = !!(tab && target?.getAttribute('data-library-source') && target.getAttribute('data-zone-selector'))
+  const isLibraryClear = isLibraryStyleTarget(target, tab)
   if (isLibraryClear) {
     // 例：库提供 border，业务 .perspective 写了四条 border-top/right/bottom/left !important。
     // 输入 ['border']，收集到的 group 为 style: { border: 'unset !important' } + 旧四边的 deletions。
@@ -158,10 +185,15 @@ export function createStyleRemovalPlan(
     }
   }
   for (const family of explicitWholeFamilies) {
-    // 例：清除 padding 时只有 padding-left 来自库，上方已处理左边；这里跳过整条 padding，
-    // 其余方向留给下方逐项流程，避免整组删除覆盖刚生成的左边计划。
-    // 原来的整组跳过条件保留；只有本次三方库清除才额外检查“部分成员已处理”。
+    // 原判断：整个 padding 已有清空计划时，跳过重复的整组处理。
     if (handledKeys.has(stylePropertyKey(family))) continue
+    // 原流程先处理整组、再处理单项；上方的三方库修复可能提前处理了其中一项。
+    // 例：库 .kwaid-btn:not(.disabled) { padding-left: 16px }，业务 .perspective { padding: 8px }。
+    // 清空 padding 时，上方先计划向 .perspective 写 padding-left: unset !important，
+    // handledKeys 中只有 paddingLeft，没有 padding，因此上一行的整组判断查不到。
+    // 这里展开 padding 的成员，并把 padding-left 转为 paddingLeft，发现任意成员已有计划就跳过整组处理。
+    // 左边的计划保留，其余三边交给下方逐项流程，避免再生成一个覆盖四边的重叠计划。
+    // 普通节点 isLibraryClear 为 false，不执行这个新增判断，仍走原流程。
     if (isLibraryClear && getShorthandFamily(family).some(name => handledKeys.has(stylePropertyKey(name)))) continue
     const property = resolution.get(family)
     if (family === 'border') {
@@ -714,8 +746,7 @@ function applyEffectiveStyleChanges(
   // 普通数值修改也不进入，前面的选址、important 处理及后面的专用规划器保持原路径。
   // 普通节点和混合替换都不创建 clearTab，下面直接执行原来的分流条件。
   let clearTab: ZoneTab | undefined
-  if (target?.getAttribute('data-library-source') && target.getAttribute('data-zone-selector') &&
-    changes.every(item => item.value === null)) {
+  if (isLibraryStyleTarget(target, tab) && changes.every(item => item.value === null)) {
     clearTab = tab
   }
   // 例：borderLeftWidth:null 命中库样式时，通用清除计划负责写业务 unset !important；
@@ -1211,8 +1242,7 @@ function applyStyleChangeInternal({
   // 仅有源码标记的三方组件、单独编辑且全部是 clear 命令时创建上下文。
   // 普通节点和 border:'5px solid' 混合单边清理都跳过，继续原 authoredFamily 保护。
   let clearWriteContext: { resolution: StyleResolution; soloSelector?: string } | undefined
-  if (isSoloEditWrite && clearSourceTab && normalRawItems.length === 0 &&
-    realTargetDom?.getAttribute('data-library-source') && realTargetDom.getAttribute('data-zone-selector')) {
+  if (isSoloEditWrite && normalRawItems.length === 0 && isLibraryStyleTarget(realTargetDom, clearSourceTab)) {
     clearWriteContext = { resolution: getStyleResolution(clearSourceTab, realTargetDom), soloSelector: selector }
   }
   const clearPlans = clearResolution
