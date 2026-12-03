@@ -414,11 +414,20 @@ export function StyleMount({
       effectiveStyle: panelEffectiveStyle,
       applyStyleMutations,
       getStyleProperty: zoneTab && !isSoloEdit ? (key: string) => getStyleResolution(zoneTab, realDom).get(key) : undefined,
-      getStyleClearPlans: zoneTab && !isSoloEdit ? (keys: readonly string[]) =>
-        createBatchStyleClearPlans(keys, getStyleResolution(zoneTab, realDom), realDom) : undefined,
+      getStyleClearPlans: zoneTab && !isSoloEdit ? (keys: readonly string[]) => {
+        const resolution = getStyleResolution(zoneTab, realDom)
+        // 例：<Button className={styles.perspective} /> 清除 border，预检也查询业务规则的 unset 计划，
+        // 避免减号仍按不可写的库规则判断。普通 <div className={styles.box} /> 没有库标记，
+        // 规划器返回原清除计划；入口仍要求 zoneTab && !isSoloEdit，单独编辑的入口不变。
+        return createBatchStyleClearPlans(keys, resolution, realDom, zoneTab)
+      } : undefined,
       removeStyleProperties: zoneTab && !isSoloEdit ? removeStyleProperties : undefined,
-      getStyleRemovalState: zoneTab && !isSoloEdit ? (keys: readonly string[]) =>
-        createStyleRemovalPlan(keys, getStyleResolution(zoneTab, realDom), realDom, liveStyleRef.current) : undefined,
+      getStyleRemovalState: zoneTab && !isSoloEdit ? (keys: readonly string[]) => {
+        const resolution = getStyleResolution(zoneTab, realDom)
+        // 例：取消 .perspective 的整组边框，预检与执行都按相同的规则生成业务覆盖计划。
+        // 普通 .box { color: red } 仍按原规则判断能否删除；动态 JSX 的 disabledReason 仍由原校验返回。
+        return createStyleRemovalPlan(keys, resolution, realDom, liveStyleRef.current, zoneTab)
+      } : undefined,
       getStylePreview,
       getStyleDisplayPreview,
     }

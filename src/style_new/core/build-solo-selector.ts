@@ -53,7 +53,10 @@ function getRuntimeZoneClassSelector(element: Element): string | null {
   return runtimeClass ? `.${runtimeClass}` : null
 }
 
-function getRuntimeSelector(element: Element, sourceSelector: string): string {
+// 例：DOM class="components_Button_index__module__less--perspective"，输入 .perspective，
+// 输出 .components_Button_index__module__less--perspective，供单独清除比较实际 CSS 权重。
+// 这里只开放已有转换函数；函数体和原调用方不变，不新增或删除 :nth-child 等定位条件。
+export function getRuntimeSelector(element: Element, sourceSelector: string): string {
   const runtimeClasses = Array.from(element.classList)
   return sourceSelector.replace(/\.([a-zA-Z_][a-zA-Z0-9_-]*)/g, (classToken, className) => {
     const runtimeClass = runtimeClasses.find((candidate) => classMatchesShortName(candidate, className))

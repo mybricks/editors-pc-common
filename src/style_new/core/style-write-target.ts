@@ -2,6 +2,7 @@
 import { compare } from 'specificity'
 import { collectSubjectClassSelectors, isZoneTabNoiseClass } from './build-zone-selectors-from-cssom'
 import { calculateSafeSpecificity } from './selector-utils'
+import { getRuntimeSelector } from './build-solo-selector'
 import { cssPropertyName, getStyleResolution, resolveEffectiveStyleSource } from './style-property'
 import type { StyleResolution } from './style-property'
 import { resolveZoneFallbackSelector, splitZoneSelectorState, subjectClassNames } from './zone-tab'
@@ -169,7 +170,30 @@ export function createStyleWriteTargetResolver(
 ) {
   let defaultTarget: StyleWriteTarget | undefined
   const getDefaultTarget = () => defaultTarget || (defaultTarget = resolveDefaultWriteTarget(tab, target))
-  return (key: string, mode?: 'current-rule'): StyleWriteTarget => {
+  return (key: string, mode?: 'current-rule' | { selector: string }): StyleWriteTarget => {
+    // 仅显式传入 { selector } 时进入。例：{ selector: '.perspective' } 返回该源码地址，
+    // candidates 保留 CSS Modules 的完整运行时地址和权重，供清除值判断是否需要 important。
+    // 原调用传 undefined 或 'current-rule'，都跳过此块，默认选址及其惰性计算顺序保持原样。
+
+    //这种情况会走这里  resolveWriteTarget('border', { selector: '.perspective' }) 
+    if (typeof mode === 'object') {
+      const source = tab.sourceRules.find(source => source.sourceSelector === mode.selector)
+      let runtimeSelector = source?.selectorPart || mode.selector
+      if (!source) {
+        // 例：首次写 .row:nth-child(2) .perspective 尚无 CSSOM 规则，沿 DOM 还原两段运行时类名。
+        // 已存在的规则直接使用上面的 selectorPart，保留原作用域，不重新拼接或缩短选择器。
+        for (let element: Element | null = target; element; element = element.parentElement) {
+          runtimeSelector = getRuntimeSelector(element, runtimeSelector)
+        }
+      }
+      // 单独规则可能只有 .perspective，也可能带 :nth-child。源码类名要先映射成
+      // CSS Modules 运行时地址，再比较权重；“单独编辑”不等于优先级一定够高。
+      return {
+        selector: mode.selector, source: 'current-rule', reason: 'explicit-selector',
+        candidates: [{ selector: mode.selector, runtimeSelector,
+          specificity: calculateSafeSpecificity(runtimeSelector)!, sourceOrder: source?.sourceOrder ?? -1 }],
+      }
+    }
     if (mode === 'current-rule') {
       // 统一间距要求所有方向落在一个规则；合并 Tab 后这个规则也由权重决定。
       const current = getDefaultTarget()
