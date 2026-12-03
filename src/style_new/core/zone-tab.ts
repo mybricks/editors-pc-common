@@ -591,7 +591,7 @@ export function isAncestorLinkPseudo(pseudo: string): pseudo is AncestorLinkPseu
   return ANCESTOR_LINK_PSEUDOS.some(state => state === pseudo)
 }
 
-// 只在 includeAncestorState 开启时接入
+// 常规态用它排除祖先状态的写入来源；includeAncestorState 开启时仍用于父子联动。
 // 拆分状态：:hover 和 用于匹配结构的 selector：.statItem .statValue
 export function splitAncestorState(selector: string) {
   const state = splitZoneSelectorState(selector)
@@ -835,7 +835,18 @@ export function collectZoneTabs(
         }
       } else if (!entry.baseRules.some((item) => item.rule === rule && item.selectorPart === part)) {
         entry.baseRules.push(source)
-        entry.sourceRules.push(source)
+        // 处理“父元素的状态改变子元素样式”：选中右箭头 button，编辑它的常规态。
+        // CSS 同时存在：
+        // .pagination .ant-pagination-next .ant-pagination-item-link { border: 1px solid blue; }
+        // .pagination .ant-pagination-next:hover .ant-pagination-item-link { border: 3px solid red; }
+        // 鼠标在 button 上时两条都命中；第二条的 :hover 在父级，button 自身没有状态，
+        // 原来两条都会加入常规态 sourceRules，第二条权重更高，编辑/减号就会选错到 hover。
+        // 这里让第一条继续进入 sourceRules；第二条只保留在 baseRules，不作为常规态写入目标。
+        // 浏览器中的 CSS 不变，真实 hover 仍显示红边框；常规态编辑/清除指向第一条蓝边框规则。
+        // 影响范围：解析器识别的单个正向祖先 :hover/:focus/:active/:disabled，不限定 Antd 或 global 写法。
+        // 无祖先状态的规则照常加入；button 自身 :hover 和显式父子联动仍走上面的状态分支；
+        // :not(:hover)、多个祖先联合状态等复杂组合沿用原解析结果，本判断不扩展其识别能力。
+        if (!splitAncestorState(part)) entry.sourceRules.push(source)
       }
     }
   }
