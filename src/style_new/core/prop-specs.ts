@@ -162,6 +162,7 @@ export const PROP_SPECS: PropSpec[] = [
   { camel: 'backdropFilter', inherit: false, fallback: 'none' },
   { camel: 'overflowX', inherit: false, fallback: 'computed' },
   { camel: 'overflowY', inherit: false, fallback: 'computed' },
+  { camel: 'scrollbarWidth', inherit: false, fallback: 'none' },
   { camel: 'opacity', inherit: false, fallback: 'static', staticValue: 1 },
   { camel: 'zIndex', inherit: false, fallback: 'none' },
   { camel: 'transform', inherit: false, fallback: 'none' },
