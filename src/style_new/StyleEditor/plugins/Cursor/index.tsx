@@ -79,8 +79,10 @@ export function Cursor ({onChange: fallbackOnChange, config, showTitle, collapse
     <Panel title={lang.cursorPanelTitle} showTitle={showTitle} showReset={true} resetFunction={refresh} collapse={collapse}>
       <Panel.Content>
         <React.Fragment key={forceRenderKey}>
+          {/* 例：光标输入框宽 220px 时菜单同宽；视口只有 200px 时，菜单收窄至 192px。 */}
           <Select
             style={{padding: '0 8px', paddingRight: 12 }}
+            matchTriggerWidth
             value={isReset ? undefined : cursorValue}
             prefix={selectedCursorValue ? <span className={css.cursorPrefix}><CursorIcon type={selectedCursorType} /></span> : undefined}
             labelClassName={`${css.leftLabel}${selectedCursorType === 'help' ? ` ${css.helpLabel}` : ''}`}
