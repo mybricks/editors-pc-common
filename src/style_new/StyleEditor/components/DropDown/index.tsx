@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect, ReactNode, useCallback, useImperati
 import { createPortal } from "react-dom";
 
 import { CheckOutlined } from "../";
+import { ClearButton } from "../ClearButton";
 import { question as QuestionIcon } from "../../../icon/question";
 import { Search } from "../../icons/Search";
 import lang from "../../../index.i18n";
@@ -350,10 +351,9 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
           }
         }}
       />
+      {/* 输入“33”后显示与字重输入框相同的圆形清空按钮；点击恢复全部候选并继续输入。 */}
       {keyword && (
-        <button type="button" className={css.clearSearch} aria-label={lang.clearSearch} onClick={clearSearch}>
-          ×
-        </button>
+        <ClearButton visible onClick={clearSearch} />
       )}
     </div>
   );
