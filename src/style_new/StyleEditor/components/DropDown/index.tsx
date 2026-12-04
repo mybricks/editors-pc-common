@@ -181,8 +181,8 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
     const menusContainer = ref.current!;
     if (open && menusContainer) {
       const positionElementBct = positionElement.getBoundingClientRect();
-      // 例：打开时触发区宽 220px，菜单也宽 220px；若视口宽 200px，菜单宽 192px，
-      // 左右各留 4px。每次打开都按当前尺寸计算，避免沿用上一次较宽的菜单尺寸。
+      // 例：打开时触发区宽 220px，菜单设置 width: 220px；视口宽 200px 时设置 width: 192px。
+      // 每次打开都按当前尺寸计算，避免沿用上一次较宽的菜单尺寸。
       if (matchTriggerWidth) {
         menusContainer.style.width = Math.min(
           positionElementBct.width,
@@ -383,7 +383,7 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
       ref={ref}
       className={css.items}
       data-dropdown-portal="true"
-      style={matchTriggerWidth ? { ...menuStyle, boxSizing: "border-box" } : menuStyle}
+      style={menuStyle}
     >
       <div className={css.scrollBody}>
         {options.map((opt, index) => renderItem(opt, opt.type === 'divider' ? `divider-${index}` : opt.value))}
