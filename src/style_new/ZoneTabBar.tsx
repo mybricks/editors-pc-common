@@ -138,7 +138,14 @@ export function ZoneTabBar(props: {
     [providedLabels, selectors]
   )
 
+  // <span style={{ color: '#fa541cff', fontSize: '14px' }}>常见问题</span>
+  // 没有 class 但有内联样式时开放复制、粘贴；只有 ant-* 等类名的节点仍沿用原显示规则。
+  const isInlineStyleOnly = targetDom?.classList.length === 0 && targetDom.style.length > 0
+
   const moreOverlay = useMemo(() => {
+    if (isInlineStyleOnly) {
+      return moreMenus.filter(option => option.key === 'copy' || option.key === 'paste')
+    }
     if (!onAdd || addOptions.length === 0) {
       return moreMenus
     }
@@ -154,13 +161,12 @@ export function ZoneTabBar(props: {
       },
       ...moreMenus,
     ]
-  }, [onAdd, addOptions, moreMenus])
+  }, [isInlineStyleOnly, onAdd, addOptions, moreMenus])
 
   const isSingleNormalTab =
     selectors.length === 1 && !isPseudoSelector(selectors[0])
   const isNoSelector = selectors.length === 0
   const subjectClassSelectors = targetDom ? collectSubjectClassSelectors(targetDom) : []
-  // 元素自身没有可编辑 class 时，不展示 MoreOutlined 按钮
   const hasNoClass = subjectClassSelectors.length === 0
 
   return (
@@ -194,7 +200,7 @@ export function ZoneTabBar(props: {
           ))}
         </div>
       )}
-      {!hasNoClass && (
+      {(!hasNoClass || isInlineStyleOnly) && (
         <ActionMenu options={moreOverlay}>
           <button
             className={css.moreBtn}
