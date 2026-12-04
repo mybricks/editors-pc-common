@@ -42,6 +42,8 @@ interface SelectProps {
   placeholder?: string;
   /** 仅覆盖当前回显文案，不改变真实选中值或下拉勾选状态。 */
   displayValue?: ReactNode;
+  /** 例：字重“标准 400”点击后输入 400，失焦后恢复选项文案；只有箭头打开菜单。 */
+  inputProps?: React.InputHTMLAttributes<HTMLInputElement>;
   /** 固定在下拉底部的自定义内容，不随列表滚动 */
   footer?: ReactNode;
   /** 例如 search={{ placeholder: '搜索单位', emptyText: '未找到单位' }}；不传时保留原列表。 */
@@ -71,11 +73,14 @@ export function Select({
   onClear,
   placeholder,
   displayValue,
+  inputProps,
   footer,
   search,
 }: SelectProps) {
   const [value, setValue] = useState(propsValue !== undefined ? propsValue : defaultValue);
   const [hovered, setHovered] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [label, setLabel] = useState(
     Array.isArray(value)
       ? value
@@ -170,6 +175,11 @@ export function Select({
           style={showIcon ? {} : { padding: 0 }}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
+          onClick={inputProps ? (event) => {
+            if ((event.target as Element).closest('[data-select-icon]')) return;
+            event.stopPropagation();
+            if (!disabled) setEditing(true);
+          } : undefined}
         >
           {prefix && <div className={css.prefix}>{prefix}</div>}
           {!hideLabel && (
@@ -177,17 +187,43 @@ export function Select({
               style={labelStyle}
               className={`${css.value}${labelClassName ? ` ${labelClassName}` : ''}${!label && !hasDisplayValue && placeholder ? ` ${css.placeholder}` : ''}`}
             >
-              <span className={css.valueText}>
-                {label || (hasDisplayValue ? displayValue : placeholder)}
-                {!Array.isArray(value) && options.find(o => o.value === value)?.suffix
-                  ? <span className={css.valueSuffix}>{options.find(o => o.value === value)?.suffix}</span>
-                  : null
-                }
-              </span>
+              {editing && inputProps ? (
+                <input
+                  {...inputProps}
+                  ref={inputRef}
+                  autoFocus
+                  className={css.valueInput}
+                  onBlur={(event) => {
+                    setEditing(false);
+                    inputProps.onBlur?.(event);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') event.currentTarget.blur();
+                  }}
+                />
+              ) : (
+                <span className={css.valueText}>
+                  {label || (hasDisplayValue ? displayValue : placeholder)}
+                  {!Array.isArray(value) && options.find(o => o.value === value)?.suffix
+                    ? <span className={css.valueSuffix}>{options.find(o => o.value === value)?.suffix}</span>
+                    : null
+                  }
+                </span>
+              )}
             </div>
           )}
+          {/* 例：手输 450 后仍保留箭头；清除草稿 650 时先还原并失焦，再清除样式，避免写回草稿或残留高亮。 */}
+          {inputProps && clearable && hovered && (
+            <ClearButton visible className={css.icon} onClick={() => {
+              if (inputRef.current) {
+                inputRef.current.value = inputRef.current.defaultValue;
+                inputRef.current.blur();
+              }
+              onClear?.();
+            }} />
+          )}
           {showIcon && (
-            clearable && hovered
+            !inputProps && clearable && hovered
               ? (
                 <ClearButton visible className={css.icon} onClick={() => onClear?.()} />
               )

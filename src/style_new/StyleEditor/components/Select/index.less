@@ -40,6 +40,19 @@
     white-space: nowrap;
   }
 
+  // 例：“标准 400”切成输入框时，400 仍在原文字位置，不撑宽字重字段。
+  .valueInput {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+  }
+
   .valueSuffix {
     margin-left: 6px;
     font-size: 11px;

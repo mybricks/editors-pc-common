@@ -1281,6 +1281,17 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                   fontWeight: fontWeightVar ? 500 : undefined,
                 }}
                 value={fontWeight}
+                // 例：“标准 400”聚焦显示 400，未修改就失焦不写样式；输入 450 后提交 fontWeight: '450'。
+                inputProps={{
+                  defaultValue: resolvedFontWeight ?? fontWeight ?? fontWeightField.computedPreview,
+                  inputMode: 'decimal',
+                  onBlur: (event) => {
+                    const next = event.currentTarget.value.trim();
+                    if (next !== event.currentTarget.defaultValue && isFontWeightValue(next)) {
+                      onFontWeightChange(next);
+                    }
+                  },
+                }}
                 displayValue={fontWeightField.displaySource === 'normal-computed'
                   ? isCssVarValue(fontWeightField.computedPreview)
                     ? formatCssVarTitle(parseCssVar(fontWeightField.computedPreview)?.varName ?? '', themeVars)
