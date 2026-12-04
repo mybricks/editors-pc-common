@@ -180,50 +180,42 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
   useEffect(() => {
     const menusContainer = ref.current!;
     if (open && menusContainer) {
-      const position = () => {
-        const positionElementBct = positionElement.getBoundingClientRect();
-        // 例：触发区宽 220px 时菜单也宽 220px；窗口缩到 200px 后菜单宽 192px，
-        // 左右各留 4px。每次打开或 resize 都重算，避免继续使用上一次较宽的菜单尺寸。
-        if (matchTriggerWidth) {
-          menusContainer.style.width = Math.min(
-            positionElementBct.width,
-            window.innerWidth - 8
-          ) + "px";
-        }
-        const menusContainerBct = ref.current!.getBoundingClientRect();
-        const totalHeight = window.innerHeight || document.documentElement.clientHeight;
-        const top = positionElementBct.top + positionElementBct.height;
-        const right = positionElementBct.left + positionElementBct.width;
-        const left = right - positionElementBct.width;
-        const bottom = top + menusContainerBct.height;
-
-        if (bottom > totalHeight) {
-          // 向上翻转后仍可能顶出可视区（如全展开的字号列表），至少贴住顶部
-          menusContainer.style.top = Math.max(4, positionElementBct.top - menusContainerBct.height) + "px";
-        } else {
-          menusContainer.style.top = top + "px";
-        }
-
-        if (matchTriggerWidth) {
-          menusContainer.style.left = Math.max(
-            4,
-            Math.min(left, window.innerWidth - menusContainerBct.width - 4)
-          ) + "px";
-        } else if (menusContainerBct.width > positionElementBct.width) {
-          menusContainer.style.left = left - menusContainerBct.width + positionElementBct.width + "px";
-        } else {
-          menusContainer.style.width = positionElementBct.width + "px";
-          menusContainer.style.left = left + "px";
-        }
-
-        menusContainer.style.visibility = "visible";
-      };
-
-      position();
+      const positionElementBct = positionElement.getBoundingClientRect();
+      // 例：打开时触发区宽 220px，菜单也宽 220px；若视口宽 200px，菜单宽 192px，
+      // 左右各留 4px。每次打开都按当前尺寸计算，避免沿用上一次较宽的菜单尺寸。
       if (matchTriggerWidth) {
-        window.addEventListener("resize", position);
-        return () => window.removeEventListener("resize", position);
+        menusContainer.style.width = Math.min(
+          positionElementBct.width,
+          window.innerWidth - 8
+        ) + "px";
       }
+      const menusContainerBct = ref.current!.getBoundingClientRect();
+      const totalHeight = window.innerHeight || document.documentElement.clientHeight;
+      const top = positionElementBct.top + positionElementBct.height;
+      const right = positionElementBct.left + positionElementBct.width;
+      const left = right - positionElementBct.width;
+      const bottom = top + menusContainerBct.height;
+
+      if (bottom > totalHeight) {
+        // 向上翻转后仍可能顶出可视区（如全展开的字号列表），至少贴住顶部
+        menusContainer.style.top = Math.max(4, positionElementBct.top - menusContainerBct.height) + "px";
+      } else {
+        menusContainer.style.top = top + "px";
+      }
+
+      if (matchTriggerWidth) {
+        menusContainer.style.left = Math.max(
+          4,
+          Math.min(left, window.innerWidth - menusContainerBct.width - 4)
+        ) + "px";
+      } else if (menusContainerBct.width > positionElementBct.width) {
+        menusContainer.style.left = left - menusContainerBct.width + positionElementBct.width + "px";
+      } else {
+        menusContainer.style.width = positionElementBct.width + "px";
+        menusContainer.style.left = left + "px";
+      }
+
+      menusContainer.style.visibility = "visible";
     } else {
       menusContainer.style.visibility = "hidden";
     }
@@ -348,7 +340,7 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
         ref={ref}
         className={css.items}
         data-dropdown-portal="true"
-        style={matchTriggerWidth ? { ...menuStyle, boxSizing: "border-box" } : menuStyle}
+        style={menuStyle}
         onDragOver={(e) => e.preventDefault()}
       >
         {/* 已选字体区块：固定在顶部，不参与滚动 */}
