@@ -47,6 +47,8 @@ interface DropdownProps {
   footer?: ReactNode;
   /** 覆盖菜单容器样式，如 maxHeight: 'none' 全展开、maxWidth 限制过长文案 */
   menuStyle?: CSSProperties;
+  /** 例：触发区宽 100px，但“标准 400”及操作项需要 150px 时，菜单按内容撑到 150px。 */
+  matchTriggerWidth?: boolean;
   /** 搜索 label/value，例如“百分比”与实际值 % 均可命中同一个选项。 */
   search?: DropdownSearch;
 }
@@ -76,6 +78,7 @@ export function Dropdown({
   disabled = false,
   footer,
   menuStyle,
+  matchTriggerWidth = false,
   search,
 }: DropdownProps) {
   const positionRef = useRef<HTMLDivElement>(null);
@@ -166,6 +169,7 @@ export function Dropdown({
             onReorder={onReorder}
             footer={footer}
             menuStyle={menuStyle}
+            matchTriggerWidth={matchTriggerWidth}
             search={search}
             onClose={() => setOpen(false)}
           />,
@@ -185,6 +189,7 @@ interface ItemsProps {
   onReorder?: (newOrder: any[]) => void;
   footer?: ReactNode;
   menuStyle?: CSSProperties;
+  matchTriggerWidth?: boolean;
   search?: DropdownSearch;
   onClose: () => void;
 }
@@ -200,6 +205,7 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
     onReorder,
     footer,
     menuStyle,
+    matchTriggerWidth,
     search,
     onClose,
   } = props;
@@ -217,6 +223,22 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
     const menusContainer = ref.current!;
     if (open && menusContainer) {
       const positionElementBct = positionElement.getBoundingClientRect();
+      // 例：触发区从 220px 缩到 100px，“标准 400”和“应用变量...”需要 150px 时，菜单收窄到 150px。
+      // 用内容宽度避免截字；超过视口的长字体名只在此模式下换行，不改变普通菜单的样式。
+      if (matchTriggerWidth) {
+        menusContainer.style.width = "max-content";
+        menusContainer.style.minWidth = Math.min(
+          positionElementBct.width,
+          window.innerWidth - 8
+        ) + "px";
+        menusContainer.style.maxWidth = window.innerWidth - 8 + "px";
+        menusContainer.querySelectorAll<HTMLElement>(`.${css.itemLabel}`).forEach((label) => {
+          label.style.whiteSpace = "normal";
+          label.style.overflowWrap = "anywhere";
+          label.parentElement!.style.height = "auto";
+          label.parentElement!.style.minHeight = "25px";
+        });
+      }
       const menusContainerBct = ref.current!.getBoundingClientRect();
       const totalHeight = window.innerHeight || document.documentElement.clientHeight;
       const top = positionElementBct.top + positionElementBct.height;
@@ -231,7 +253,12 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
         menusContainer.style.top = top + "px";
       }
 
-      if (menusContainerBct.width > positionElementBct.width) {
+      if (matchTriggerWidth) {
+        menusContainer.style.left = Math.max(
+          4,
+          Math.min(left, window.innerWidth - menusContainerBct.width - 4)
+        ) + "px";
+      } else if (menusContainerBct.width > positionElementBct.width) {
         menusContainer.style.left = left - menusContainerBct.width + positionElementBct.width + "px";
       } else {
         menusContainer.style.width = positionElementBct.width + "px";
@@ -249,7 +276,7 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
       menusContainer.style.visibility = "hidden";
       if (search) menusContainer.style.height = '';
     }
-  }, [open, ref.current]);
+  }, [open, ref.current, matchTriggerWidth]);
 
   // 输入 Arial 后关闭再打开 → 空关键词、完整列表；单/多字体切换不重置关键词。
   useEffect(() => {

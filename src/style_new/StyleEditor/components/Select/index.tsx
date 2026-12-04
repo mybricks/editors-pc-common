@@ -44,6 +44,8 @@ interface SelectProps {
   displayValue?: ReactNode;
   /** 固定在下拉底部的自定义内容，不随列表滚动 */
   footer?: ReactNode;
+  /** 例：输入框宽 100px，但“标准 400”及操作项需要 150px 时，菜单按内容撑到 150px。 */
+  matchTriggerWidth?: boolean;
   /** 例如 search={{ placeholder: '搜索单位', emptyText: '未找到单位' }}；不传时保留原列表。 */
   search?: DropdownSearch;
 }
@@ -72,6 +74,7 @@ export function Select({
   placeholder,
   displayValue,
   footer,
+  matchTriggerWidth,
   search,
 }: SelectProps) {
   const [value, setValue] = useState(propsValue !== undefined ? propsValue : defaultValue);
@@ -162,6 +165,7 @@ export function Select({
         } : undefined}
         disabled={disabled}
         footer={footer}
+        matchTriggerWidth={matchTriggerWidth}
         search={search}
       >
         <div
