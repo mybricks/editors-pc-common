@@ -1132,6 +1132,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
               </div>
             );
 
+            // 例：字体框宽 220px 时菜单至少同宽，较长的字体名可撑宽菜单，超过视口时换行。
             return isMultiMode ? (
               // 多字体模式：搜索 "rob" 只筛选候选 Roboto，已选字体及其优先级仍由原有多选链路维护。
               <Select
@@ -1162,6 +1163,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                   selectedEmptyText: lang.matchingFontsSelected,
                 }}
                 options={fontFamilyOptions()}
+                matchTriggerWidth
                 multiple={true}
                 value={innerFontFamily}
                 clearable={!!familyField.clear}
@@ -1219,6 +1221,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                   emptyText: lang.noMatchingFonts,
                 }}
                 options={fontFamilyOptions()}
+                matchTriggerWidth
                 value={innerFontFamily?.[0] && innerFontFamily[0] !== 'inherit' ? (innerFontFamily[0]?.startsWith('var') ? formatCssVarTitle(parseCssVar(innerFontFamily[0])?.varName ?? '', themeVars) : innerFontFamily[0]) : undefined}
                 clearable={!!familyField.clear}
                 onClear={handleFontFamilyClear}
@@ -1267,8 +1270,10 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
 
           {cfg.disableFontWeight ? null : (
             <>
+              {/* 例：字重框缩到 100px 后，菜单按“标准 400”和“应用变量...”所需宽度展开，避免截字。 */}
               <Select
                 tip={fontWeightTip}
+                matchTriggerWidth
                 prefix={<FontWeightOutlined />}
                 style={{
                   flex: 1,

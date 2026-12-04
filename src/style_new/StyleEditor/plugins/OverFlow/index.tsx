@@ -120,11 +120,13 @@ export const OverFlow = ({ value: fallbackValue, onChange: fallbackOnChange, sho
     <Panel title={lang.overflowPanelTitle} showTitle={showTitle} showReset={true} showDelete={!!clear}
       resetFunction={refresh} collapse={effectiveCollapse}>
       <React.Fragment key={forceRenderKey}>
+        {/* 例：横向/纵向菜单跟随各自的半行输入框，显示/隐藏菜单跟随整行输入框，窄视口下自动收窄。 */}
         <Panel.Content>
           {OVERFLOW_AXIS_KEYS.map((key, index) => (
             <Select
               key={key}
               style={{ flex: 1, minWidth: 0, padding: '0 8px' }}
+              matchTriggerWidth
               prefix={
                 <span className={css.tip}>
                   {index === 0 ? <OverflowHorizontal /> : <OverflowVertical />}
@@ -142,6 +144,7 @@ export const OverFlow = ({ value: fallbackValue, onChange: fallbackOnChange, sho
           <Select
             key={`scrollbar-${hideScrollbar}`}
             style={{ flex: 1, minWidth: 0, padding: '0 8px' }}
+            matchTriggerWidth
             prefix={<span className={css.tip}><Eye /></span>}
             value={hideScrollbar ? 'hidden' : 'visible'}
             labelClassName={css.leftLabel}
