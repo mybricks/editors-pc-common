@@ -99,12 +99,13 @@
     }
   }
 
+  // 搜索“微软”时，<mark>微软</mark>雅黑显示暖黄色底色，去掉 mark 默认内边距，保持文字连贯。
   .searchMatch {
-    background: transparent;
-    color: inherit;
-    font-weight: 500;
-    text-decoration: underline;
-    text-underline-offset: 2px;
+    padding: 0;
+    background: #ffd591;
+    color: #262626;
+    font: inherit;
+    text-decoration: none;
   }
 
   .scrollBody {
