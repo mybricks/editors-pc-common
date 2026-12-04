@@ -419,6 +419,18 @@ export function getDefaultConfiguration ({value, options}: GetDefaultConfigurati
     readonlyExpandedOptions = [...readonlyExpandedOptions, ...newReadonly];
   }
 
+  // cursor: default 是控件节点常见的浏览器/组件默认值，不代表当前元素配置了光标。
+  // 这类值不应触发只读展开，否则面板会展开但没有可回显值和删除按钮。
+  if (
+    String(defaultValue.cursor ?? '').trim().toLowerCase() === 'default' &&
+    !ownEffectedSet.has('cursor')
+  ) {
+    readonlyExpandedOptions = readonlyExpandedOptions.filter(panel => panel !== 'cursor');
+    if (finalOptions.some(option => (typeof option === 'string' ? option : option.type).toLowerCase() === 'cursor')) {
+      collapsedOptions = Array.from(new Set([...collapsedOptions, 'cursor']));
+    }
+  }
+
   // 已有 margin 声明全被 unset 清空时，不再由原始声明或被覆盖的规则撑开面板。
   const marginDeclarations = ['marginTop', 'marginRight', 'marginBottom', 'marginLeft']
     .map(key => effectiveStyle[key])
