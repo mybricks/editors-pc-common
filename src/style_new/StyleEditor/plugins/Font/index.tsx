@@ -1133,7 +1133,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
 
             // 例：字体框宽 220px 时菜单至少同宽，较长的字体名可撑宽菜单，超过视口时换行。
             return isMultiMode ? (
-              // 多字体模式：多选 + 拖拽排序 + 序号徽标
+              // 多字体模式：搜索 "rob" 只筛选候选 Roboto，已选字体及其优先级仍由原有多选链路维护。
               <Select
                 tip={
                   lang.fontFamilyTip +
@@ -1155,6 +1155,11 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                 labelStyle={{
                   textAlign: "left",
                   ...(fontFamilyPreview ? { fontFamily: fontFamilyPreview } : {}),
+                }}
+                search={{
+                  placeholder: lang.searchFonts,
+                  emptyText: lang.noMatchingFonts,
+                  selectedEmptyText: lang.matchingFontsSelected,
                 }}
                 options={fontFamilyOptions()}
                 matchTriggerWidth
@@ -1196,7 +1201,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                 placeholder=""
               />
             ) : (
-              // 单字体模式：简洁单选
+              // 单字体模式：搜索 "雅黑" 显示微软雅黑，选择后仍通过原 onChange 写入 fontFamily。
               <Select
                 tip={
                   lang.fontFamilyTip +
@@ -1209,6 +1214,10 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                 labelStyle={{
                   textAlign: "left",
                   ...(fontFamilyPreview ? { fontFamily: fontFamilyPreview } : {}),
+                }}
+                search={{
+                  placeholder: lang.searchFonts,
+                  emptyText: lang.noMatchingFonts,
                 }}
                 options={fontFamilyOptions()}
                 matchTriggerWidth

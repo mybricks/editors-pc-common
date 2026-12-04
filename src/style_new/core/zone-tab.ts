@@ -306,7 +306,17 @@ export function buildZoneEffectiveStyle(
           hasEffectiveValue = false
           if (cssProperty !== 'color') computedValue = undefined
         } else {
-          computedValue = defaultWinner?.value
+          const defaultWinnerValue = defaultWinner?.value
+          // 默认规则含 CSS 变量时，规则原文可能是 `rgb(var(--primary-default))`。
+          // 浏览器已经算出具体颜色就保留该结果，避免 hover 防污染逻辑把它覆盖回原文。
+          if (defaultWinnerValue?.includes('var(')) {
+            const resolvedComputedValue = computedStyle?.getPropertyValue(cssProperty).trim()
+            computedValue = resolvedComputedValue && !resolvedComputedValue.includes('var(')
+              ? resolvedComputedValue
+              : defaultWinnerValue
+          } else {
+            computedValue = defaultWinnerValue
+          }
           // 例如常规态写 background: var(--bg)，hover 写红色渐变；点击时红色可能被读进面板。
           // 常规态这条来源规则的背景图已确定是 none，就把面板实际使用的值也改回 none，底色不动。
           // 若 none 来自其他规则，不覆盖当前规则自己的图片或渐变，保持原有回显。

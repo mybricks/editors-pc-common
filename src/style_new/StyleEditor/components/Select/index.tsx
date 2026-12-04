@@ -10,6 +10,7 @@ import React, {
 import { useUpdateEffect } from "../../hooks";
 import { Panel, Dropdown, DownOutlined } from "../";
 import { ClearButton } from "../ClearButton";
+import type { DropdownSearch } from "../DropDown";
 
 import css from "./index.less";
 
@@ -45,6 +46,8 @@ interface SelectProps {
   footer?: ReactNode;
   /** 例：输入框宽 100px，但“标准 400”及操作项需要 150px 时，菜单按内容撑到 150px。 */
   matchTriggerWidth?: boolean;
+  /** 例如 search={{ placeholder: '搜索单位', emptyText: '未找到单位' }}；不传时保留原列表。 */
+  search?: DropdownSearch;
 }
 
 export function Select({
@@ -72,6 +75,7 @@ export function Select({
   displayValue,
   footer,
   matchTriggerWidth,
+  search,
 }: SelectProps) {
   const [value, setValue] = useState(propsValue !== undefined ? propsValue : defaultValue);
   const [hovered, setHovered] = useState(false);
@@ -162,6 +166,7 @@ export function Select({
         disabled={disabled}
         footer={footer}
         matchTriggerWidth={matchTriggerWidth}
+        search={search}
       >
         <div
           data-mybricks-tip={clearable && hovered && !keepTipOnHover ? undefined : tip}
