@@ -43,6 +43,8 @@ interface SelectProps {
   displayValue?: ReactNode;
   /** 固定在下拉底部的自定义内容，不随列表滚动 */
   footer?: ReactNode;
+  /** 例：220px 宽的输入框展开为 220px 菜单，视口不足时收窄并保持在屏幕内。 */
+  matchTriggerWidth?: boolean;
 }
 
 export function Select({
@@ -69,6 +71,7 @@ export function Select({
   placeholder,
   displayValue,
   footer,
+  matchTriggerWidth,
 }: SelectProps) {
   const [value, setValue] = useState(propsValue !== undefined ? propsValue : defaultValue);
   const [hovered, setHovered] = useState(false);
@@ -158,6 +161,7 @@ export function Select({
         } : undefined}
         disabled={disabled}
         footer={footer}
+        matchTriggerWidth={matchTriggerWidth}
       >
         <div
           data-mybricks-tip={clearable && hovered && !keepTipOnHover ? undefined : tip}

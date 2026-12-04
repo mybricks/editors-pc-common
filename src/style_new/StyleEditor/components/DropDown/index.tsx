@@ -37,6 +37,8 @@ interface DropdownProps {
   footer?: ReactNode;
   /** 覆盖菜单容器样式，如 maxHeight: 'none' 全展开、maxWidth 限制过长文案 */
   menuStyle?: CSSProperties;
+  /** 例：220px 宽的触发区展开为 220px 菜单，视口不足时收窄并保持在屏幕内。 */
+  matchTriggerWidth?: boolean;
 }
 
 function DragHandleIcon() {
@@ -52,7 +54,20 @@ function DragHandleIcon() {
   );
 }
 
-export function Dropdown({ value, options, children, onClick, onAction, onReorder, className, multiple, disabled = false, footer, menuStyle }: DropdownProps) {
+export function Dropdown({
+  value,
+  options,
+  children,
+  onClick,
+  onAction,
+  onReorder,
+  className,
+  multiple,
+  disabled = false,
+  footer,
+  menuStyle,
+  matchTriggerWidth = false,
+}: DropdownProps) {
   const positionRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [show, setShow] = useState(false);
@@ -123,6 +138,7 @@ export function Dropdown({ value, options, children, onClick, onAction, onReorde
             onReorder={onReorder}
             footer={footer}
             menuStyle={menuStyle}
+            matchTriggerWidth={matchTriggerWidth}
           />,
           document.body
         ) as unknown as React.ReactElement)}
@@ -140,10 +156,22 @@ interface ItemsProps {
   onReorder?: (newOrder: any[]) => void;
   footer?: ReactNode;
   menuStyle?: CSSProperties;
+  matchTriggerWidth?: boolean;
 }
 
 const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) => {
-  const { open, options, positionElement, onClick, value: currentValue, multiple, onReorder, footer, menuStyle } = props;
+  const {
+    open,
+    options,
+    positionElement,
+    onClick,
+    value: currentValue,
+    multiple,
+    onReorder,
+    footer,
+    menuStyle,
+    matchTriggerWidth,
+  } = props;
   const ref = useRef<HTMLDivElement>(null);
   const dragValueRef = useRef<any>(null);
 
@@ -152,33 +180,54 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
   useEffect(() => {
     const menusContainer = ref.current!;
     if (open && menusContainer) {
-      const positionElementBct = positionElement.getBoundingClientRect();
-      const menusContainerBct = ref.current!.getBoundingClientRect();
-      const totalHeight = window.innerHeight || document.documentElement.clientHeight;
-      const top = positionElementBct.top + positionElementBct.height;
-      const right = positionElementBct.left + positionElementBct.width;
-      const left = right - positionElementBct.width;
-      const bottom = top + menusContainerBct.height;
+      const position = () => {
+        const positionElementBct = positionElement.getBoundingClientRect();
+        // 例：触发区宽 220px 时菜单也宽 220px；窗口缩到 200px 后菜单宽 192px，
+        // 左右各留 4px。每次打开或 resize 都重算，避免继续使用上一次较宽的菜单尺寸。
+        if (matchTriggerWidth) {
+          menusContainer.style.width = Math.min(
+            positionElementBct.width,
+            window.innerWidth - 8
+          ) + "px";
+        }
+        const menusContainerBct = ref.current!.getBoundingClientRect();
+        const totalHeight = window.innerHeight || document.documentElement.clientHeight;
+        const top = positionElementBct.top + positionElementBct.height;
+        const right = positionElementBct.left + positionElementBct.width;
+        const left = right - positionElementBct.width;
+        const bottom = top + menusContainerBct.height;
 
-      if (bottom > totalHeight) {
-        // 向上翻转后仍可能顶出可视区（如全展开的字号列表），至少贴住顶部
-        menusContainer.style.top = Math.max(4, positionElementBct.top - menusContainerBct.height) + "px";
-      } else {
-        menusContainer.style.top = top + "px";
+        if (bottom > totalHeight) {
+          // 向上翻转后仍可能顶出可视区（如全展开的字号列表），至少贴住顶部
+          menusContainer.style.top = Math.max(4, positionElementBct.top - menusContainerBct.height) + "px";
+        } else {
+          menusContainer.style.top = top + "px";
+        }
+
+        if (matchTriggerWidth) {
+          menusContainer.style.left = Math.max(
+            4,
+            Math.min(left, window.innerWidth - menusContainerBct.width - 4)
+          ) + "px";
+        } else if (menusContainerBct.width > positionElementBct.width) {
+          menusContainer.style.left = left - menusContainerBct.width + positionElementBct.width + "px";
+        } else {
+          menusContainer.style.width = positionElementBct.width + "px";
+          menusContainer.style.left = left + "px";
+        }
+
+        menusContainer.style.visibility = "visible";
+      };
+
+      position();
+      if (matchTriggerWidth) {
+        window.addEventListener("resize", position);
+        return () => window.removeEventListener("resize", position);
       }
-
-      if (menusContainerBct.width > positionElementBct.width) {
-        menusContainer.style.left = left - menusContainerBct.width + positionElementBct.width + "px";
-      } else {
-        menusContainer.style.width = positionElementBct.width + "px";
-        menusContainer.style.left = left + "px";
-      }
-
-      menusContainer.style.visibility = "visible";
     } else {
       menusContainer.style.visibility = "hidden";
     }
-  }, [open, ref.current]);
+  }, [open, ref.current, matchTriggerWidth]);
 
   const hasAnyIcon = options.some(o => o.icon);
   const canReorder = multiple && !!onReorder;
@@ -299,7 +348,7 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
         ref={ref}
         className={css.items}
         data-dropdown-portal="true"
-        style={menuStyle}
+        style={matchTriggerWidth ? { ...menuStyle, boxSizing: "border-box" } : menuStyle}
         onDragOver={(e) => e.preventDefault()}
       >
         {/* 已选字体区块：固定在顶部，不参与滚动 */}
@@ -342,7 +391,7 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
       ref={ref}
       className={css.items}
       data-dropdown-portal="true"
-      style={menuStyle}
+      style={matchTriggerWidth ? { ...menuStyle, boxSizing: "border-box" } : menuStyle}
     >
       <div className={css.scrollBody}>
         {options.map((opt, index) => renderItem(opt, opt.type === 'divider' ? `divider-${index}` : opt.value))}
