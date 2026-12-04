@@ -10,6 +10,7 @@ import React, {
 import { useUpdateEffect } from "../../hooks";
 import { Panel, Dropdown, DownOutlined } from "../";
 import { ClearButton } from "../ClearButton";
+import type { DropdownSearch } from "../DropDown";
 
 import css from "./index.less";
 
@@ -43,6 +44,8 @@ interface SelectProps {
   displayValue?: ReactNode;
   /** 固定在下拉底部的自定义内容，不随列表滚动 */
   footer?: ReactNode;
+  /** 例如 search={{ placeholder: '搜索单位', emptyText: '未找到单位' }}；不传时保留原列表。 */
+  search?: DropdownSearch;
 }
 
 export function Select({
@@ -69,6 +72,7 @@ export function Select({
   placeholder,
   displayValue,
   footer,
+  search,
 }: SelectProps) {
   const [value, setValue] = useState(propsValue !== undefined ? propsValue : defaultValue);
   const [hovered, setHovered] = useState(false);
@@ -158,6 +162,7 @@ export function Select({
         } : undefined}
         disabled={disabled}
         footer={footer}
+        search={search}
       >
         <div
           data-mybricks-tip={clearable && hovered && !keepTipOnHover ? undefined : tip}

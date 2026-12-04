@@ -94,6 +94,23 @@ export default i18n({
     zh: '更多字体',
     en: 'More fonts',
   },
+  // 输入 "rob" 后显示 Roboto；空结果可清空关键词，已选字体不会被清除。
+  searchFonts: {
+    zh: '搜索字体',
+    en: 'Search fonts',
+  },
+  clearSearch: {
+    zh: '清空搜索',
+    en: 'Clear search',
+  },
+  noMatchingFonts: {
+    zh: '未找到相关字体',
+    en: 'No matching fonts',
+  },
+  matchingFontsSelected: {
+    zh: '匹配的字体已在上方选中',
+    en: 'Matching fonts are already selected above',
+  },
 
   // GradientEditor
   linearGradient: {
