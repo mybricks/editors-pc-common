@@ -42,6 +42,8 @@ interface SelectProps {
   placeholder?: string;
   /** 仅覆盖当前回显文案，不改变真实选中值或下拉勾选状态。 */
   displayValue?: ReactNode;
+  /** 例：字重“标准 400”点击后输入 400，失焦后恢复选项文案；只有箭头打开菜单。 */
+  inputProps?: React.InputHTMLAttributes<HTMLInputElement>;
   /** 固定在下拉底部的自定义内容，不随列表滚动 */
   footer?: ReactNode;
   /** 例：输入框宽 100px，但“标准 400”及操作项需要 150px 时，菜单按内容撑到 150px。 */
@@ -73,12 +75,14 @@ export function Select({
   onClear,
   placeholder,
   displayValue,
+  inputProps,
   footer,
   matchTriggerWidth,
   search,
 }: SelectProps) {
   const [value, setValue] = useState(propsValue !== undefined ? propsValue : defaultValue);
   const [hovered, setHovered] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [label, setLabel] = useState(
     Array.isArray(value)
       ? value
@@ -147,6 +151,11 @@ export function Select({
   }, [value]);
 
   const hasDisplayValue = displayValue !== undefined && displayValue !== null && displayValue !== '';
+  // 例：手输 401 失焦后直接展示 401；输入 700 则展示“粗体 700”，不等缓存同步而闪回“标准 400”。
+  const displayValueSource = inputProps ? propsValue : value;
+  const displayLabel = inputProps
+    ? options.find(option => option.value === displayValueSource)?.label ?? displayValueSource
+    : label;
 
   return (
     <Panel.Item
@@ -155,7 +164,7 @@ export function Select({
       <Dropdown
         multiple={multiple}
         options={options}
-        value={value}
+        value={displayValueSource}
         onClick={handleDropDownClick}
         onAction={onAction}
         onReorder={onReorder ? (newOrder) => {
@@ -174,20 +183,40 @@ export function Select({
           style={showIcon ? {} : { padding: 0 }}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
+          onClick={inputProps ? (event) => {
+            if ((event.target as Element).closest('[data-select-icon]')) return;
+            event.stopPropagation();
+            if (!disabled) setEditing(true);
+          } : undefined}
         >
           {prefix && <div className={css.prefix}>{prefix}</div>}
           {!hideLabel && (
             <div
               style={labelStyle}
-              className={`${css.value}${labelClassName ? ` ${labelClassName}` : ''}${!label && !hasDisplayValue && placeholder ? ` ${css.placeholder}` : ''}`}
+              className={`${css.value}${labelClassName ? ` ${labelClassName}` : ''}${!displayLabel && !hasDisplayValue && placeholder ? ` ${css.placeholder}` : ''}`}
             >
-              <span className={css.valueText}>
-                {label || (hasDisplayValue ? displayValue : placeholder)}
-                {!Array.isArray(value) && options.find(o => o.value === value)?.suffix
-                  ? <span className={css.valueSuffix}>{options.find(o => o.value === value)?.suffix}</span>
-                  : null
-                }
-              </span>
+              {editing && inputProps ? (
+                <input
+                  {...inputProps}
+                  autoFocus
+                  className={css.valueInput}
+                  onBlur={(event) => {
+                    setEditing(false);
+                    inputProps.onBlur?.(event);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') event.currentTarget.blur();
+                  }}
+                />
+              ) : (
+                <span className={css.valueText}>
+                  {displayLabel || (hasDisplayValue ? displayValue : placeholder)}
+                  {!Array.isArray(displayValueSource) && options.find(o => o.value === displayValueSource)?.suffix
+                    ? <span className={css.valueSuffix}>{options.find(o => o.value === displayValueSource)?.suffix}</span>
+                    : null
+                  }
+                </span>
+              )}
             </div>
           )}
           {showIcon && (

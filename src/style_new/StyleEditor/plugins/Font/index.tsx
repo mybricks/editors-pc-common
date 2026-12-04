@@ -141,6 +141,7 @@ const FONT_SIZE_OPTIONS = [
   // { label: "默认", value: "inherit" },
 ];
 const FONT_SIZE_DEFAULT_ACTION = 'fontSizeDefault';
+const FONT_WEIGHT_DEFAULT_ACTION = 'fontWeightDefault';
 const FONT_SIZE_DISABLED_LIST = ["inherit"];
 
 const LINEHEIGHT_UNIT_DISABLED_LIST = ["default"];
@@ -1273,7 +1274,6 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
               <Select
                 tip={fontWeightTip}
                 matchTriggerWidth
-                keepTipOnHover
                 prefix={<FontWeightOutlined />}
                 style={{
                   flex: 1,
@@ -1286,15 +1286,29 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                   fontWeight: fontWeightVar ? 500 : undefined,
                 }}
                 value={fontWeight}
+                // 例：“标准 400”聚焦显示 400，未修改就失焦不写样式；输入 450 后提交 fontWeight: '450'。
+                inputProps={{
+                  defaultValue: resolvedFontWeight ?? fontWeight ?? fontWeightField.computedPreview,
+                  inputMode: 'decimal',
+                  onBlur: (event) => {
+                    const next = event.currentTarget.value.trim();
+                    if (next !== event.currentTarget.defaultValue && isFontWeightValue(next)) {
+                      onFontWeightChange(next);
+                    }
+                  },
+                }}
                 displayValue={fontWeightField.displaySource === 'normal-computed'
                   ? isCssVarValue(fontWeightField.computedPreview)
                     ? formatCssVarTitle(parseCssVar(fontWeightField.computedPreview)?.varName ?? '', themeVars)
                     : FONT_WEIGHT_OPTIONS.find(option => option.value === fontWeightField.computedPreview)?.label
                     ?? fontWeightField.computedPreview
                   : undefined}
-                clearable={!!weightField.clear}
-                onClear={handleFontWeightClear}
                 options={[
+                  // 例：.title { font-weight: 201 } 在首项显示“默认”，点击后沿用清除入口删除字重配置。
+                  ...(weightField.clear ? [
+                    { label: lang.defaultLabel, value: FONT_WEIGHT_DEFAULT_ACTION, type: 'action' as const },
+                    { label: '', value: '__fontWeightDefaultDivider__', type: 'divider' as const },
+                  ] : []),
                   ...(fontWeightVar ? [
                     { label: formatCssVarTitle(fontWeightVar.varName, themeVars), value: fontWeight },
                     { label: '', value: '__fontWeightVariableDivider__', type: 'divider' as const },
@@ -1310,7 +1324,8 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                 ]}
                 onChange={onFontWeightChange}
                 onAction={(action) => {
-                  if (action === APPLY_VARIABLE_ACTION) setFontWeightPickerOpen(true);
+                  if (action === FONT_WEIGHT_DEFAULT_ACTION) handleFontWeightClear();
+                  else if (action === APPLY_VARIABLE_ACTION) setFontWeightPickerOpen(true);
                   else if (action === DETACH_VARIABLE_ACTION) onFontWeightChange(resolvedFontWeight!);
                 }}
               />
