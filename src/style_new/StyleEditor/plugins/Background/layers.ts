@@ -1,5 +1,5 @@
 import ColorUtil from 'color';
-import { parseCssVar } from '../../../core/css-var';
+import { hasCssVarReference } from '../../../core/css-var';
 import type { BackgroundLayerOwnership } from '../../../core/background-layer-ownership';
 import {
   splitBackgroundLayers,
@@ -60,7 +60,9 @@ export function setColorOpacity(color: string, opacity: number): string {
  * 变量求值依赖目标 DOM 作用域，应留给渲染层处理，避免丢失原始绑定引用。
  */
 function isEditableSolidColor(value: string): boolean {
-  if (parseCssVar(value)) return true;
+  // 变量不一定独占整个值，`rgb(var(--primary-default))` 也是合法的颜色写法。
+  // 保留原始表达式，交给渲染层按目标元素作用域解析变量。
+  if (hasCssVarReference(value)) return true;
   try {
     new ColorUtil(value);
     return true;
