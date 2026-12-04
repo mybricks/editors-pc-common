@@ -79,7 +79,7 @@ export function Cursor ({onChange: fallbackOnChange, config, showTitle, collapse
     <Panel title={lang.cursorPanelTitle} showTitle={showTitle} showReset={true} resetFunction={refresh} collapse={collapse}>
       <Panel.Content>
         <React.Fragment key={forceRenderKey}>
-          {/* 例：光标输入框宽 220px 时菜单同宽；视口只有 200px 时，菜单收窄至 192px。 */}
+          {/* 例：光标输入框宽 220px 时菜单至少同宽；长选项可撑宽菜单，超过视口时换行。 */}
           <Select
             style={{padding: '0 8px', paddingRight: 12 }}
             matchTriggerWidth

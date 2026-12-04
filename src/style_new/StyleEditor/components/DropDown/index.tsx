@@ -37,7 +37,7 @@ interface DropdownProps {
   footer?: ReactNode;
   /** 覆盖菜单容器样式，如 maxHeight: 'none' 全展开、maxWidth 限制过长文案 */
   menuStyle?: CSSProperties;
-  /** 例：220px 宽的触发区展开为 220px 菜单，视口不足时收窄并保持在屏幕内。 */
+  /** 例：触发区宽 100px，但“标准 400”及操作项需要 150px 时，菜单按内容撑到 150px。 */
   matchTriggerWidth?: boolean;
 }
 
@@ -181,13 +181,21 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
     const menusContainer = ref.current!;
     if (open && menusContainer) {
       const positionElementBct = positionElement.getBoundingClientRect();
-      // 例：打开时触发区宽 220px，菜单设置 width: 220px；视口宽 200px 时设置 width: 192px。
-      // 每次打开都按当前尺寸计算，避免沿用上一次较宽的菜单尺寸。
+      // 例：触发区从 220px 缩到 100px，“标准 400”和“应用变量...”需要 150px 时，菜单收窄到 150px。
+      // 用内容宽度避免截字；超过视口的长字体名只在此模式下换行，不改变普通菜单的样式。
       if (matchTriggerWidth) {
-        menusContainer.style.width = Math.min(
+        menusContainer.style.width = "max-content";
+        menusContainer.style.minWidth = Math.min(
           positionElementBct.width,
           window.innerWidth - 8
         ) + "px";
+        menusContainer.style.maxWidth = window.innerWidth - 8 + "px";
+        menusContainer.querySelectorAll<HTMLElement>(`.${css.itemLabel}`).forEach((label) => {
+          label.style.whiteSpace = "normal";
+          label.style.overflowWrap = "anywhere";
+          label.parentElement!.style.height = "auto";
+          label.parentElement!.style.minHeight = "25px";
+        });
       }
       const menusContainerBct = ref.current!.getBoundingClientRect();
       const totalHeight = window.innerHeight || document.documentElement.clientHeight;

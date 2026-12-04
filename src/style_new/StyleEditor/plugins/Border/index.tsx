@@ -1115,8 +1115,10 @@ export function Border({ value, onChange: fallbackOnChange, config, showTitle, c
           <div className={css.row}>
             <Panel.Content style={{ padding: 3, flex: 1, minWidth: 0 }}>
               <Panel.Item className={css.editArea} style={{ padding: "0px 8px" }}>
+                {/* 例：线型输入框宽 120px 时，“无/实线/虚线”菜单打开设置 width: 120px，避免菜单向画布铺开。 */}
                 <Select
                   tip={lang.lineStyleTip}
+                  matchTriggerWidth
                   style={{ padding: 0, flex: 1 }}
                   value={popupStyleValue}
                   options={STROKE_STYLE_POPUP_OPTIONS}

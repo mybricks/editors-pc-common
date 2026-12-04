@@ -43,7 +43,7 @@ interface SelectProps {
   displayValue?: ReactNode;
   /** 固定在下拉底部的自定义内容，不随列表滚动 */
   footer?: ReactNode;
-  /** 例：220px 宽的输入框展开为 220px 菜单，视口不足时收窄并保持在屏幕内。 */
+  /** 例：输入框宽 100px，但“标准 400”及操作项需要 150px 时，菜单按内容撑到 150px。 */
   matchTriggerWidth?: boolean;
 }
 
