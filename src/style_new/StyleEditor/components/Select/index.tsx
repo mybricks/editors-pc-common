@@ -148,6 +148,11 @@ export function Select({
   }, [value]);
 
   const hasDisplayValue = displayValue !== undefined && displayValue !== null && displayValue !== '';
+  // 例：手输 401 失焦后直接展示 401；输入 700 则展示“粗体 700”，不等缓存同步而闪回“标准 400”。
+  const displayValueSource = inputProps ? propsValue : value;
+  const displayLabel = inputProps
+    ? options.find(option => option.value === displayValueSource)?.label ?? displayValueSource
+    : label;
 
   return (
     <Panel.Item
@@ -156,7 +161,7 @@ export function Select({
       <Dropdown
         multiple={multiple}
         options={options}
-        value={value}
+        value={displayValueSource}
         onClick={handleDropDownClick}
         onAction={onAction}
         onReorder={onReorder ? (newOrder) => {
@@ -184,7 +189,7 @@ export function Select({
           {!hideLabel && (
             <div
               style={labelStyle}
-              className={`${css.value}${labelClassName ? ` ${labelClassName}` : ''}${!label && !hasDisplayValue && placeholder ? ` ${css.placeholder}` : ''}`}
+              className={`${css.value}${labelClassName ? ` ${labelClassName}` : ''}${!displayLabel && !hasDisplayValue && placeholder ? ` ${css.placeholder}` : ''}`}
             >
               {editing && inputProps ? (
                 <input
@@ -202,9 +207,9 @@ export function Select({
                 />
               ) : (
                 <span className={css.valueText}>
-                  {label || (hasDisplayValue ? displayValue : placeholder)}
-                  {!Array.isArray(value) && options.find(o => o.value === value)?.suffix
-                    ? <span className={css.valueSuffix}>{options.find(o => o.value === value)?.suffix}</span>
+                  {displayLabel || (hasDisplayValue ? displayValue : placeholder)}
+                  {!Array.isArray(displayValueSource) && options.find(o => o.value === displayValueSource)?.suffix
+                    ? <span className={css.valueSuffix}>{options.find(o => o.value === displayValueSource)?.suffix}</span>
                     : null
                   }
                 </span>
