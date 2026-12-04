@@ -38,7 +38,7 @@ import {
   resolveCssVarsInCssValue,
 } from "../../../core/resolve-css-var-color";
 import type { CssVarColorOption } from "../../../core/resolve-css-var-color";
-import { formatCssVarTitle } from "../../../core/css-var";
+import { findCssVarReferences, formatCssVarTitle, hasCssVarReference } from "../../../core/css-var";
 import { normalizeCssValue } from "../../helper/normalize-css-value";
 import { stylePropertyKey } from "../../../core/style-shorthand-groups";
 import { getBackgroundColorMigration } from "../../../core/background-color-migration";
@@ -118,7 +118,7 @@ function getSwatchStyle(
   }
   // Solid color: when partially transparent, split the swatch left=solid /
   // right=actual opacity (Figma style), so the checkered base shows through.
-  const resolvedSolid = resolveCssVarsInCssValue(layer.value, scopeEl);
+  const resolvedSolid = resolvedColor || resolveCssVarsInCssValue(layer.value, scopeEl);
   const alpha = getColorOpacity(resolvedSolid);
   if (alpha < 100) {
     try {
@@ -136,8 +136,10 @@ function getSwatchStyle(
 function getLayerLabel(layer: BgLayer): string {
   if (layer.type === "image") return lang.imageLayerLabel;
   if (layer.type === "gradient") return lang.gradientLayerLabel;
-  // 变量引用只显示变量名，var() 包裹在窄面板里都是噪音
-  const varName = parseCssVar(layer.value)?.varName;
+  // 原来的 parseCssVar 只能识别整个值是 var(...)；像 rgb(var(...)) 这种写法会识别不到变量名。
+  // 这里改为从整段纯色表达式里找 var(...)，让面板也能显示嵌在颜色函数里的变量名。
+  const [reference] = findCssVarReferences(layer.value);
+  const varName = reference?.varName;
   if (varName) return varName;
   try {
     // 不透明度由右侧百分比单独展示，颜色标签始终显示六位 RGB。
@@ -197,7 +199,9 @@ function LayerItem({
   );
 
   const themeVars = useThemeVars();
-  const isVariableReference = !!parseCssVar(layer.value);
+  // 复合变量表达式只对纯色层走颜色变量分支；图片、渐变的纯 var(...) 由上面的 parseCssVar 处理。
+  const isVariableReference = !!parseCssVar(layer.value) ||
+    (layer.type === 'solid' && hasCssVarReference(layer.value));
   // resolvedColor 只认颜色，变量值为渐变/url 时解析不出，改用 paint 解析器取实际值：
   // background-image: var(--g-color) → Value: linear-gradient(#d22525, #1890ff)
   const variableValue = isVariableReference
@@ -218,8 +222,8 @@ function LayerItem({
   // background-image: var(--g-color) → background-image: linear-gradient(#d22525, #1890ff)
   // 纯色变量仍固化成 hex；解析后仍是 var(...) 说明取不到值，不动作。
   const handleUnbind = useCallback(() => {
-    const raw = resolveCssPaintPreview(layer.value, scopeEl);
-    if (parseCssVar(raw)) return;
+    const raw = resolvedColor || resolveCssPaintPreview(layer.value, scopeEl);
+    if (hasCssVarReference(raw)) return;
     try {
       const color = new ColorUtil(raw);
       const hex = (color.alpha() === 1 ? color.hex() : color.hexa()).toUpperCase();
@@ -228,7 +232,7 @@ function LayerItem({
       // 渐变 / 图片：固化成同类型字面量
       onLayerChange({ type: detectLayerType(raw), value: raw });
     }
-  }, [layer.value, scopeEl, onLayerChange]);
+  }, [layer.value, resolvedColor, scopeEl, onLayerChange]);
 
   // ── Opacity drag scrubbing (reuses useDragNumber hook) ──────────────────
   const getDragProps = useDragNumber({
@@ -823,6 +827,25 @@ export function Background({
   const isInherited = collapse === 'inherited';
   const effectiveCollapse = layers.length === 0 ? true : isInherited ? 'inherited' : false;
 
+  const getResolvedLayerColor = (layer: BgLayer) => {
+    const resolved = resolveCssVarColor(layer.value, targetDom);
+    if (resolved) return resolved;
+    const computedColor = colorSource?.computedValue;
+    // sourceProperty 为 backgroundColor 表示面板里的“纯色背景图层”，
+    // 这个图层可能来自源码的 background-color，也可能来自 background 简写。
+    // 只有它包含变量、且 CSSOM 的 computedValue 已解析成具体颜色时，才用计算值兜底。
+    // 这样能处理 rgb(var(...))，也不会把仍含 var(...) 的值交给颜色解析器。
+    if (
+      layer.sourceProperty === 'backgroundColor' &&
+      hasCssVarReference(layer.value) &&
+      computedColor &&
+      !hasCssVarReference(computedColor)
+    ) {
+      return computedColor;
+    }
+    return undefined;
+  };
+
   return (
     <Panel
       title={lang.fillPanelTitle}
@@ -884,7 +907,7 @@ export function Background({
                 disableBackgroundImage={disableBackgroundImage}
                 disableGradient={disableGradient}
                 variableOptions={canvasVariableOptions}
-                resolvedColor={resolveCssVarColor(layer.value, targetDom) ?? undefined}
+                resolvedColor={getResolvedLayerColor(layer)}
                 scopeEl={targetDom}
               />
               {overState?.index === index && overState.half === "bottom" && dragIndex !== index && (
