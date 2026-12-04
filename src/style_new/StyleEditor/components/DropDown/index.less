@@ -18,11 +18,112 @@
   border: 0.3px solid @boder-color;
   box-shadow: @shadow-main;
 
+  // 搜索菜单按实际内容确定高度；例如三项单位选项无需占满 340px。
+  &.searchItems {
+    box-sizing: border-box;
+  }
+
+  // 输入 Arial 时，用淡灰细线区分搜索区与结果列表，聚焦后仍保持相同细线。
+  .searchBar {
+    box-sizing: border-box;
+    height: 36px;
+    flex-shrink: 0;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-bottom: 0.3px solid @boder-color;
+    color: @font-color-content;
+
+    > svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      opacity: 0.55;
+    }
+
+    input {
+      flex: 1;
+      min-width: 0;
+      width: 0;
+      height: 100%;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: inherit;
+      font-size: 12px;
+
+      &::placeholder {
+        color: @font-color-content;
+        opacity: 0.45;
+      }
+    }
+  }
+
+  .clearSearch {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: inherit;
+    font-size: 16px;
+    cursor: pointer;
+
+    &:hover {
+      background: @bg-color-hover;
+    }
+  }
+
+  // 无匹配时在候选区展示提示，已选区与底部模式切换保持可用。
+  .emptySearch {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px;
+    color: @font-color-content;
+    font-size: 12px;
+    text-align: center;
+
+    button {
+      padding: 4px 8px;
+      border: 0;
+      background: transparent;
+      color: @color-primary;
+      font: inherit;
+      cursor: pointer;
+    }
+  }
+
+  .searchMatch {
+    background: transparent;
+    color: inherit;
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
   .scrollBody {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     padding: 5px;
+  }
+
+  // 搜索 zz 没有普通选项时，上方显示空提示，下方的“恢复默认”仍在原列表内可点。
+  .emptySearchBody {
+    display: flex;
+    flex-direction: column;
+
+    .item,
+    .divider,
+    .sectionHeader {
+      flex-shrink: 0;
+    }
   }
 
   .fixedFooter {
@@ -78,7 +179,8 @@
     user-select: none;
     cursor: pointer;
 
-    &:hover {
+    &:hover,
+    &.itemActive {
       background-color: @color-primary;
       color: @font-color-hover;
     }

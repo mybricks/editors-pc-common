@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 import { CheckOutlined } from "../";
 import { question as QuestionIcon } from "../../../icon/question";
+import { Search } from "../../icons/Search";
 import lang from "../../../index.i18n";
 
 import css from "./index.less";
@@ -24,6 +25,14 @@ interface DropdownOption {
   tip?: string;
 }
 
+// 例如 search={{ placeholder: '搜索单位', emptyText: '未找到单位' }} 开启搜索；不传时保留原列表。
+export interface DropdownSearch {
+  placeholder: string;
+  emptyText: string;
+  /** 多选排序列表中，匹配项均已选中时的提示，例如“匹配的字体已在上方选中”。 */
+  selectedEmptyText?: string;
+}
+
 interface DropdownProps {
   value: any;
   options: Array<DropdownOption>;
@@ -37,6 +46,8 @@ interface DropdownProps {
   footer?: ReactNode;
   /** 覆盖菜单容器样式，如 maxHeight: 'none' 全展开、maxWidth 限制过长文案 */
   menuStyle?: CSSProperties;
+  /** 搜索 label/value，例如“百分比”与实际值 % 均可命中同一个选项。 */
+  search?: DropdownSearch;
 }
 
 function DragHandleIcon() {
@@ -52,7 +63,20 @@ function DragHandleIcon() {
   );
 }
 
-export function Dropdown({ value, options, children, onClick, onAction, onReorder, className, multiple, disabled = false, footer, menuStyle }: DropdownProps) {
+export function Dropdown({
+  value,
+  options,
+  children,
+  onClick,
+  onAction,
+  onReorder,
+  className,
+  multiple,
+  disabled = false,
+  footer,
+  menuStyle,
+  search,
+}: DropdownProps) {
   const positionRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [show, setShow] = useState(false);
@@ -74,9 +98,13 @@ export function Dropdown({ value, options, children, onClick, onAction, onReorde
       setOpen(false);
     } else {
       onClick(value);
-      if (!multipleRef.current) setOpen(false);
+      if (!multipleRef.current) {
+        setOpen(false);
+        // 单字体选中 Arial 后收起搜索列表，将键盘焦点交回字体字段。
+        if (search) positionRef.current?.focus();
+      }
     }
-  }, [onClick, onAction]);
+  }, [onClick, onAction, search]);
 
   const handleClick = useCallback((event: MouseEvent) => {
     const target = event.target as Node | null;
@@ -100,12 +128,26 @@ export function Dropdown({ value, options, children, onClick, onAction, onReorde
     };
   }, [open, handleClick]);
 
+  // <Select search={{ placeholder: '搜索单位', emptyText: '未找到单位' }} /> 可用 Enter 打开。
+  // 不传 search 的字号、单位下拉沿用原有触发方式。
   return (
     <>
       <div
         ref={positionRef}
         className={`${css.dropDown}${className ? ` ${className}` : ""}`}
         onClick={handleDropDownClick}
+        tabIndex={search && !disabled ? 0 : undefined}
+        role={search ? 'button' : undefined}
+        aria-expanded={search ? open : undefined}
+        onKeyDown={search ? (event) => {
+          // 字段内清除按钮按 Enter 仍执行清除，只有字段自身聚焦时才打开搜索。
+          if (event.target !== event.currentTarget) return;
+          if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown') {
+            event.preventDefault();
+            event.stopPropagation();
+            handleDropDownClick();
+          }
+        } : undefined}
       >
         {children}
       </div>
@@ -123,6 +165,8 @@ export function Dropdown({ value, options, children, onClick, onAction, onReorde
             onReorder={onReorder}
             footer={footer}
             menuStyle={menuStyle}
+            search={search}
+            onClose={() => setOpen(false)}
           />,
           document.body
         ) as unknown as React.ReactElement)}
@@ -140,12 +184,31 @@ interface ItemsProps {
   onReorder?: (newOrder: any[]) => void;
   footer?: ReactNode;
   menuStyle?: CSSProperties;
+  search?: DropdownSearch;
+  onClose: () => void;
 }
 
 const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) => {
-  const { open, options, positionElement, onClick, value: currentValue, multiple, onReorder, footer, menuStyle } = props;
+  const {
+    open,
+    options,
+    positionElement,
+    onClick,
+    value: currentValue,
+    multiple,
+    onReorder,
+    footer,
+    menuStyle,
+    search,
+    onClose,
+  } = props;
   const ref = useRef<HTMLDivElement>(null);
   const dragValueRef = useRef<any>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const activeItemRef = useRef<HTMLDivElement>(null);
+  const [keyword, setKeyword] = useState('');
+  const [activeIndex, setActiveIndex] = useState(-1);
 
   useImperativeHandle(forwardRef, () => ref.current!);
 
@@ -174,11 +237,40 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
         menusContainer.style.left = left + "px";
       }
 
+      // 三项单位列表打开后按实际内容定尺寸，筛选为一项时保持尺寸，避免输入中弹层跳动。
+      if (search) {
+        menusContainer.style.width = Math.max(positionElementBct.width, menusContainerBct.width) + "px";
+        menusContainer.style.height = menusContainerBct.height + "px";
+      }
+
       menusContainer.style.visibility = "visible";
     } else {
       menusContainer.style.visibility = "hidden";
+      if (search) menusContainer.style.height = '';
     }
   }, [open, ref.current]);
+
+  // 输入 Arial 后关闭再打开 → 空关键词、完整列表；单/多字体切换不重置关键词。
+  useEffect(() => {
+    if (!search) return;
+    setKeyword('');
+    setActiveIndex(-1);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    if (open) searchRef.current?.focus();
+    // Font 重渲染时会传入新 search 对象；只在开关变化时重置，避免选字体后丢失关键词。
+  }, [open, !!search]);
+
+  // "san" 改为 "rob" 后从结果顶部重新导航，避免原列表的滚动位置藏住 Roboto。
+  useEffect(() => {
+    if (!search) return;
+    setActiveIndex(-1);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    if (open) searchRef.current?.focus();
+  }, [keyword, multiple, currentValue]);
+
+  useEffect(() => {
+    if (search) activeItemRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex]);
 
   const hasAnyIcon = options.some(o => o.icon);
   const canReorder = multiple && !!onReorder;
@@ -194,7 +286,102 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
     : [];
   const actionItems = options.filter((o) => o.type === 'action');
 
-  const renderItem = (opt: typeof options[number], key: string | number, orderIndex?: number) => {
+  // " SAN " 命中 Noto Sans；{ label: "品牌黑", value: "BrandSans" } 也能用 brand 找到。
+  // 已选 [Arial, Roboto] 搜索 san 时仍完整保留，过滤只作用于待选列表且不改变顺序。
+  const query = keyword.trim().toLowerCase();
+  const matchesKeyword = (option: DropdownOption) =>
+    String(option.label).toLowerCase().includes(query) || String(option.value).toLowerCase().includes(query);
+  let visibleItems = canReorder ? uncheckedItems : options;
+  if (search && query) {
+    // [常用标题, px, 分隔线, 相对标题, %, 恢复默认] 搜索 % → [相对标题, %, 恢复默认]。
+    // 标题和分隔线只随实际留下的内容展示，操作项始终可点，不参与关键词匹配。
+    const filteredItems: DropdownOption[] = [];
+    let header: DropdownOption | undefined;
+    let divider: DropdownOption | undefined;
+    visibleItems.forEach(option => {
+      if (option.type === 'header') {
+        header = option;
+        return;
+      }
+      if (option.type === 'divider') {
+        divider = option;
+        header = undefined;
+        return;
+      }
+      if (option.type !== 'action' && !matchesKeyword(option)) return;
+      if (divider && filteredItems.length) filteredItems.push(divider);
+      if (header) filteredItems.push(header);
+      filteredItems.push(option);
+      header = undefined;
+      divider = undefined;
+    });
+    visibleItems = filteredItems;
+  }
+  // 禁用的 em 仍可被搜索到，但 ↑/↓/Enter 只选择普通可用选项，不触发标题、分隔线或恢复默认。
+  const selectableItems = search ? visibleItems.filter(option => !option.type && !option.disabled) : [];
+
+  // 清空 "rob" → 恢复完整候选并继续输入，已配置的 font-family: Arial 不变。
+  const clearSearch = () => {
+    setKeyword('');
+    searchRef.current?.focus();
+  };
+  // ↓ 定位候选后 Enter 才提交；中文输入法的 Enter 只确认文字，不选择字体。
+  const searchBar = search && (
+    <div className={css.searchBar}>
+      <Search />
+      <input
+        ref={searchRef}
+        value={keyword}
+        placeholder={search.placeholder}
+        aria-label={search.placeholder}
+        onChange={(event) => setKeyword(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            if (!selectableItems.length) return;
+            setActiveIndex(index => index < 0
+              ? (event.key === 'ArrowDown' ? 0 : selectableItems.length - 1)
+              : Math.max(0, Math.min(selectableItems.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1))));
+          } else if (event.key === 'Enter') {
+            event.preventDefault();
+            const option = selectableItems[Math.max(0, activeIndex)];
+            if (option) onClick(option.value);
+          }
+        }}
+      />
+      {keyword && (
+        <button type="button" className={css.clearSearch} aria-label={lang.clearSearch} onClick={clearSearch}>
+          ×
+        </button>
+      )}
+    </div>
+  );
+  // 搜索 Roboto 且它已在上方选中 → 提示已选；搜不存在的名称 → 提示无匹配，并可清空搜索。
+  const emptySearch = search && !visibleItems.some(option => !option.type) && (
+    <div className={css.emptySearch} role="status">
+      <span>{query && checkedItems.some(matchesKeyword)
+        ? search.selectedEmptyText ?? search.emptyText
+        : search.emptyText}</span>
+      {keyword && <button type="button" onClick={clearSearch}>{lang.clearSearch}</button>}
+    </div>
+  );
+
+  const handleSearchKeyDown = (event: React.KeyboardEvent) => {
+    // 搜索框内的 Ctrl+A、空格等只编辑关键词，不传给画布快捷键；Esc 退出且不修改字体。
+    event.stopPropagation();
+    if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+      event.preventDefault();
+      onClose();
+      positionElement.focus();
+    }
+  };
+
+  const renderItem = (
+    opt: typeof options[number],
+    key: string | number,
+    orderIndex?: number,
+  ) => {
     const { label, value, suffix, type, checked, icon, iconSize, disabled: itemDisabled, style: itemStyle, tip } = opt;
     if (type === 'divider') {
       return <div key={key} className={css.divider} />;
@@ -213,10 +400,15 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
     const order = orderIndex !== undefined ? orderIndex : (
       isDraggable ? checkedValues.indexOf(value) + 1 : null
     );
+    // 搜索 "san" 时 Noto Sans 只强调 Sans 中的 San，字体预览样式与勾选状态保持原样。
+    const labelText = String(label);
+    const matchIndex = search && query && !type ? labelText.toLowerCase().indexOf(query) : -1;
+    const isActive = search && opt === selectableItems[activeIndex];
     return (
       <div
         key={key}
-        className={`${css.item}${isDraggable ? ` ${css.itemDraggable}` : ''}${itemDisabled ? ` ${css.itemDisabled}` : ''}${isIconOnly ? ` ${css.itemIconOnly}` : ''}`}
+        ref={isActive ? activeItemRef : undefined}
+        className={`${css.item}${isDraggable ? ` ${css.itemDraggable}` : ''}${itemDisabled ? ` ${css.itemDisabled}` : ''}${isIconOnly ? ` ${css.itemIconOnly}` : ''}${isActive ? ` ${css.itemActive}` : ''}`}
         {...(tip ? { 'data-mybricks-tip': tip } : {})}
         onClick={(e) => {
           e.stopPropagation();
@@ -262,7 +454,13 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
         ) : (hasAnyIcon ? <span style={{ paddingLeft: 5 }} /> : null)}
         {!isIconOnly && (
           <span className={css.itemLabel} style={itemStyle}>
-            {label}
+            {matchIndex < 0 ? label : (
+              <>
+                {labelText.slice(0, matchIndex)}
+                <mark className={css.searchMatch}>{labelText.slice(matchIndex, matchIndex + query.length)}</mark>
+                {labelText.slice(matchIndex + query.length)}
+              </>
+            )}
             {suffix != null && suffix !== '' && (
               <span className={css.itemSuffix}>{suffix}</span>
             )}
@@ -297,11 +495,13 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
     return (
       <div
         ref={ref}
-        className={css.items}
+        className={`${css.items}${search ? ` ${css.searchItems}` : ''}`}
         data-dropdown-portal="true"
         style={menuStyle}
         onDragOver={(e) => e.preventDefault()}
+        onKeyDown={search ? handleSearchKeyDown : undefined}
       >
+        {searchBar}
         {/* 已选字体区块：固定在顶部，不参与滚动 */}
         {checkedItems.length > 0 && (
           <div className={css.selectedArea}>
@@ -318,13 +518,14 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
           </div>
         )}
         {/* 更多字体：可滚动 */}
-        <div className={css.scrollBody}>
-          {uncheckedItems.length > 0 && (
+        <div ref={scrollRef} className={`${css.scrollBody}${emptySearch ? ` ${css.emptySearchBody}` : ''}`}>
+          {visibleItems.length > 0 && (
             <>
               <div className={css.sectionHeader}>{lang.moreFonts}</div>
-              {uncheckedItems.map((opt, index) => renderItem(opt, opt.value))}
+              {visibleItems.map((opt, index) => renderItem(opt, opt.type === 'divider' ? `divider-${index}` : opt.value))}
             </>
           )}
+          {emptySearch}
           {actionItems.length > 0 && (
             <>
               <div className={css.divider} />
@@ -340,12 +541,15 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
   return (
     <div
       ref={ref}
-      className={css.items}
+      className={`${css.items}${search ? ` ${css.searchItems}` : ''}`}
       data-dropdown-portal="true"
       style={menuStyle}
+      onKeyDown={search ? handleSearchKeyDown : undefined}
     >
-      <div className={css.scrollBody}>
-        {options.map((opt, index) => renderItem(opt, opt.type === 'divider' ? `divider-${index}` : opt.value))}
+      {searchBar}
+      <div ref={scrollRef} className={`${css.scrollBody}${emptySearch ? ` ${css.emptySearchBody}` : ''}`}>
+        {emptySearch}
+        {visibleItems.map((opt, index) => renderItem(opt, opt.type === 'divider' ? `divider-${index}` : opt.value))}
       </div>
       {footer && <div className={css.fixedFooter}>{footer}</div>}
     </div>

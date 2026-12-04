@@ -1132,7 +1132,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
             );
 
             return isMultiMode ? (
-              // 多字体模式：多选 + 拖拽排序 + 序号徽标
+              // 多字体模式：搜索 "rob" 只筛选候选 Roboto，已选字体及其优先级仍由原有多选链路维护。
               <Select
                 tip={
                   lang.fontFamilyTip +
@@ -1154,6 +1154,11 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                 labelStyle={{
                   textAlign: "left",
                   ...(fontFamilyPreview ? { fontFamily: fontFamilyPreview } : {}),
+                }}
+                search={{
+                  placeholder: lang.searchFonts,
+                  emptyText: lang.noMatchingFonts,
+                  selectedEmptyText: lang.matchingFontsSelected,
                 }}
                 options={fontFamilyOptions()}
                 multiple={true}
@@ -1194,7 +1199,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                 placeholder=""
               />
             ) : (
-              // 单字体模式：简洁单选
+              // 单字体模式：搜索 "雅黑" 显示微软雅黑，选择后仍通过原 onChange 写入 fontFamily。
               <Select
                 tip={
                   lang.fontFamilyTip +
@@ -1207,6 +1212,10 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                 labelStyle={{
                   textAlign: "left",
                   ...(fontFamilyPreview ? { fontFamily: fontFamilyPreview } : {}),
+                }}
+                search={{
+                  placeholder: lang.searchFonts,
+                  emptyText: lang.noMatchingFonts,
                 }}
                 options={fontFamilyOptions()}
                 value={innerFontFamily?.[0] && innerFontFamily[0] !== 'inherit' ? (innerFontFamily[0]?.startsWith('var') ? formatCssVarTitle(parseCssVar(innerFontFamily[0])?.varName ?? '', themeVars) : innerFontFamily[0]) : undefined}
