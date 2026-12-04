@@ -80,7 +80,6 @@ export function Select({
   const [value, setValue] = useState(propsValue !== undefined ? propsValue : defaultValue);
   const [hovered, setHovered] = useState(false);
   const [editing, setEditing] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
   const [label, setLabel] = useState(
     Array.isArray(value)
       ? value
@@ -195,7 +194,6 @@ export function Select({
               {editing && inputProps ? (
                 <input
                   {...inputProps}
-                  ref={inputRef}
                   autoFocus
                   className={css.valueInput}
                   onBlur={(event) => {
@@ -217,18 +215,8 @@ export function Select({
               )}
             </div>
           )}
-          {/* 例：手输 450 后仍保留箭头；清除草稿 650 时先还原并失焦，再清除样式，避免写回草稿或残留高亮。 */}
-          {inputProps && clearable && hovered && (
-            <ClearButton visible className={css.icon} onClick={() => {
-              if (inputRef.current) {
-                inputRef.current.value = inputRef.current.defaultValue;
-                inputRef.current.blur();
-              }
-              onClear?.();
-            }} />
-          )}
           {showIcon && (
-            !inputProps && clearable && hovered
+            clearable && hovered
               ? (
                 <ClearButton visible className={css.icon} onClick={() => onClear?.()} />
               )
