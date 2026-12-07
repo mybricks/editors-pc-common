@@ -324,6 +324,9 @@ export function getEffectedPanelsFromDirectParent (element: HTMLElement, comId?:
     return [];
   }
 
+  const elementCursor = getComputedStyle(element).getPropertyValue('cursor').trim();
+  const parentCursor = getComputedStyle(parent).getPropertyValue('cursor').trim();
+
   const root = getDocument();
   for (let i = 0; i < root.styleSheets.length; i++) {
     try {
@@ -339,7 +342,13 @@ export function getEffectedPanelsFromDirectParent (element: HTMLElement, comId?:
           if (CSS_INHERITABLE_PROPS.has(camelKey) && PANEL_MAP[camelKey]) {
             const rawVal = typeof val?.toString === 'function' ? val.toString().trim() : String(val).trim();
             if (!CSS_TRIVIAL_VALUES.has(rawVal)) {
-              panelsSet.add(PANEL_MAP[camelKey]);
+              // 只有父级规则最终生效且当前元素确实继承了该值，才算祖先继承样式。
+              if (
+                camelKey !== 'cursor' ||
+                (rawVal === parentCursor && elementCursor === parentCursor)
+              ) {
+                panelsSet.add(PANEL_MAP[camelKey]);
+              }
             }
           }
         });
