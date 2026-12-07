@@ -1,5 +1,6 @@
 import { getTextBackgroundShorthandWrite } from '../text-background-write'
 import { readAuthoredBackgroundDeclarations } from '../get-values-background'
+import { parseCssVar, resolveCssVar } from '../css-var'
 import { parseLayers } from '../../StyleEditor/plugins/Background/layers'
 import { cssPropertyName } from '../style-property'
 import { createStyleWriteTargetResolver } from '../style-write-target'
@@ -17,9 +18,9 @@ export const backgroundCore = {
 }
 
 /**
- * 沿用 master 原有的变量纯色删除，本次仅调整对外调用方式。
  * --bg 为 red 时：.test { background: var(--bg); background-image: url("a.png"); }
  * 删除颜色后：.test { background-image: url("a.png"); }
+ * --bg 和 fallback 都取不到值时也可删除该变量声明；有值的非纯色背景继续走原拆分流程。
  */
 function getBackgroundColorShorthandRemoval(
   key: string,
@@ -29,10 +30,28 @@ function getBackgroundColorShorthandRemoval(
   if (key !== 'backgroundColor') return null
   const source = property.winner
   if (!source?.source) return null
-  // 复用已有的源码读取和纯色判断；变量为图片、渐变或未解析时继续走原拆分流程。
+  // 已解析的纯色沿用原删除计划，其余情况只放行变量及 fallback 都取不到值的声明。
   const shorthand = getTextBackgroundShorthandWrite(source, target)
-  if (!shorthand) return null
-  // 改色后 CSSOM 只暴露颜色长写，需要从源码识别被遮住的变量简写。
+  if (!shorthand) {
+    const declarations = readAuthoredBackgroundDeclarations(source.source.rule)
+    const [authored] = declarations
+    // background: var(--missing) 取不到变量值及 fallback 时，允许删除 background；
+    // 若另有 background-color: #fff，也一起清理，解决未定义变量层没有「−」的问题。
+    // --bg: image-set("a.png" 1x) 或 red fixed content-box 都有实际值，即使预览不认识也不能整条删。
+    // () => true 不限制值的类型，fallback 也按原值读取，避免删除底色时误删图片或其他背景配置。
+    if (
+      declarations.length === 1 &&
+      parseCssVar(authored.background) &&
+      resolveCssVar(authored.background, target, () => true) === null
+    ) {
+      return {
+        deletions: ['background', ...(authored['background-color'] ? ['backgroundColor'] : [])],
+      }
+    }
+    return null
+  }
+  // background: var(--bg); background-color: blue 改色后可能只暴露颜色长写，
+  // 从源码确认变量简写仍在，删除时一起清理；background: red 则继续原拆分流程。
   const [authored] = readAuthoredBackgroundDeclarations(source.source.rule)
   if (!/^var\s*\(/i.test(authored.background)) return null
   return { deletions: ['background', ...shorthand.deletions] }
