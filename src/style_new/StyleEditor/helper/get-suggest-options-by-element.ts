@@ -12,13 +12,12 @@ export function getSuggestOptionsByElement(selectDom: HTMLElement): { type: stri
   try {
     const selectDomStyle = window.getComputedStyle(selectDom);
 
-    // 沿用现有图标识别方式：目标自身或纯图标容器命中时，字体面板不适用。
-    const hasText = !!selectDom.textContent?.trim();
-    const hasIconChild = !!selectDom.querySelector('svg, .anticon, [role="img"]');
     const isImgElement = ['IMG', 'IMAGE'].includes(selectDom.tagName.toUpperCase());
-    const isIconElement = selectDom.matches('svg, .anticon, [role="img"]');
-    const shouldHideEditor = isImgElement || isIconElement;
-    const fontOption = shouldHideEditor ? void 0 : {
+    const isSvgElement = selectDom.matches('svg');
+    // 选中 <img /> 或 <svg /> 时隐藏字体面板，布局仅显示「默认」和「内联」。
+    const shouldHideEditor = isImgElement || isSvgElement;
+    // 选中 <span className="anticon" role="img"><svg /></span> 的外层时也隐藏字体面板，保留完整布局。
+    const fontOption = (shouldHideEditor || selectDom.matches('.anticon, [role="img"]')) ? void 0 : {
       type: 'font',
     };
 
