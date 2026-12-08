@@ -526,6 +526,10 @@ function domToMybricksJson(frameId, styleTagId, _rootElOverride, options) {
   }
 
   function walk(el, parentRect) {
+    // 例：pageBarWrap、resizeR、resizeB、_normalPage 带 data-zone-ignore="1"，
+    // 整棵子树不导出，避免标题栏/缩放手柄混入稿件及全幅透明占位层挡住弹窗选择。
+    if (el.getAttribute('data-zone-ignore') === '1') return null;
+
     var rect = getDesignRect(el, geo);
     const computed = window.getComputedStyle(el);
     const tag = (el.tagName || '').toLowerCase();
@@ -1381,6 +1385,13 @@ function domToMybricksJson(frameId, styleTagId, _rootElOverride, options) {
               var _imComp = window.getComputedStyle(_imChild);
               var _imDisp = _imComp.display;
               if (_imDisp !== 'inline' && _imDisp !== 'inline-block' && _imDisp !== 'inline-flex') {
+                _canMergeInlineChildren = false;
+                break;
+              }
+              // 例：居中弹窗的 inline-block 子级内含白色 .ant-modal-content，需继续 walk
+              // 输出卡片和时间线，不能在保留外层 frame 后又把整棵子树压成一个 Text。
+              if (_imDisp === 'inline-block' && _imChild.children.length > 0 &&
+                  inferNodeType(_imChild, _imComp, _imTagLower) !== 'text') {
                 _canMergeInlineChildren = false;
                 break;
               }

@@ -252,6 +252,14 @@ function inferNodeType(el, computed, tag) {
         _allChildInline = false;
         break;
       }
+      // 例：.ant-modal-wrap > .ant-modal（inline-block）> .ant-modal-content（白色 block）
+      // 应保留为 frame 树，不能合并成「流转记录…」而丢掉卡片、关闭按钮和时间线。
+      // inline-block 内仍是纯文字/span 时继续合并，保留原有富文本行为。
+      if (_childDisp === 'inline-block' && _childEl.children.length > 0 &&
+          inferNodeType(_childEl, _childComp, _childTagLower) !== 'text') {
+        _allChildInline = false;
+        break;
+      }
       // inline-flex 子节点含有元素子节点（如圆点+标签的状态组件）：视为含视觉背景，阻止父节点合并为文本
       if ((_childDisp === 'inline-flex' || _childDisp === 'flex') && _childEl.children && _childEl.children.length > 0) {
         _anyChildHasBg = true;
