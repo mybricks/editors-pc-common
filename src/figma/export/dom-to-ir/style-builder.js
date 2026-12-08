@@ -661,7 +661,11 @@ function buildStyleJSON(el, computed, rect, parentRect, cssRuleMap, globalFont) 
           if (isFinite(_ibeVal)) _absBottom = _ibeVal;
         } catch (_eIBE) {}
       }
-      if (isFinite(_absBottom) && h != null && h > 0) {
+      // 例：.ant-modal-wrap { top:0; bottom:0 } 已按 top 定位，保留实测 y=0，
+      // 不用零高 DOM 父级按 bottom 重算成 -900；top:auto 或未声明 top 时保留原有修正。
+      var _absTopDeclared = el.style.top || d(['top']);
+      if (isFinite(_absBottom) && h != null && h > 0 &&
+          (!_absTopDeclared || _absTopDeclared === 'auto')) {
         var _yByBottom = _absParH - h - _absBottom;
         if (Math.abs(style.y - _yByBottom) > 1) {
           style.y = Math.round(_yByBottom);
