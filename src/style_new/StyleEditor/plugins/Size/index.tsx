@@ -354,14 +354,15 @@ export function Size({onChange: fallbackOnChange, config, showTitle, collapse}: 
       // var(--page-height) 先查出 100vh 或 calc(...)；source 保留变量引用，继续显示胶囊。
       let display = isCssVarValue(source) ? resolveCssVarLength(source, dom) : source;
       const needsCalculation = typeof display === 'string'
-        && (isViewportSize(display) || /^calc\(/i.test(display.trim()));
+        && (isViewportSize(display) || /^(?:calc|min|max|clamp)\(/i.test(display.trim()));
 
       // 24px、50%、fit-content 等直接保留；需要计算的字段从上面共用的 computedStyle 中取值。
       if (computedStyle && needsCalculation) {
         const cssProperty = field.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
         const computedValue = computedStyle.getPropertyValue(cssProperty).trim();
         // min-height: 100vh 在 900px 视口中读到 900px，即使内容把元素撑到 1200px，也不取 offsetHeight。
-        // calc(100vh - 24px) 则读到 876px；若仍返回公式或空串，保留原值，沿用原有展示逻辑。
+        // clamp/min/max 也取计算后的 px，避免数字输入框解析公式失败后显示 0；原公式只保留在源码中。
+        // 若仍返回公式或空串，保留原值，沿用原有展示逻辑。
         if (/^-?(?:\d+\.?\d*|\.\d+)(?:px)?$/i.test(computedValue)) {
           display = `${parseFloat(computedValue)}px`;
         }
@@ -372,7 +373,7 @@ export function Size({onChange: fallbackOnChange, config, showTitle, collapse}: 
     setInitialSizeValues(initialValues);
   }, [editorContext?.targetDom]);
 
-  // 只替换回显副本，不调用 onChange；保存的 CSS 仍是原始 100vh / calc(...)。
+  // 只替换回显副本，不调用 onChange；保存的 CSS 仍是原始视口单位或尺寸公式。
   const value = {...rawValue};
   SIZE_PROPERTY_KEYS.forEach(field => {
     const initial = initialSizeValues[field];
