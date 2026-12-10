@@ -10,6 +10,7 @@ import type { ZoneSourceRule, ZoneTab } from './zone-tab'
 import { expandBorderShorthand, expandFourShorthand, expandTwoShorthand } from './shorthand-normalizer'
 import { createStyleWriteTargetResolver } from './style-write-target'
 import { preserveWriteImportant } from './write-priority'
+import { findCascadeWinnerDetail } from './cascade-winner'
 import { normalizeBackgroundLonghandValue } from '../StyleEditor/helper/background-longhand'
 
 export const cssPropertyName = (key: string) => key.startsWith('--')
@@ -691,11 +692,39 @@ export function createStyleClearPlan(
     (source.isPageStyle || source.isComponentStyle || source.sourceSelector !== source.selectorPart))
   if (writeTarget.source === 'host-fallback' || !hasBusinessTarget) return plan
 
+  // 例：业务 .sideMenu 只有 display:flex，库 .ant-menu-inline 提供 padding:8px 0。
+  // 清除 paddingTop 时只为本次清除补读库声明，再由下方原计划向 .sideMenu 写 unset。
+  // 不放入公共 sourceRules；已有 JSX/业务声明和 Hover 仍使用原来源、回显及写入优先级。
+  let clearResolution: Pick<StyleResolution, 'get'> = resolution
+  if (!current.pseudo && !plan.winner) {
+    const libraryRule = findCascadeWinnerDetail(target!, property)?.rule
+    if (libraryRule) {
+      const libraryResolution = createStyleResolution(
+        {
+          ...current,
+          sourceRules: [{
+            rule: libraryRule,
+            selectorPart: libraryRule.selectorText,
+            sourceSelector: libraryRule.selectorText,
+            sourceOrder: 0,
+            target: target!,
+            isPageStyle: false,
+            isRuntimeStyle: true,
+          }],
+        },
+        target
+      )
+      clearResolution = {
+        get: name => resolution.get(name).winner ? resolution.get(name) : libraryResolution.get(name),
+      }
+    }
+  }
+
   // 2. 每个成员都能清除、都有库默认值、且写到同一业务规则，才可以一起覆盖。
   // 例如只剩 border-left 需要清除时，不能写整个 border: unset，抹掉另外三边。
   const members = STYLE_SHORTHANDS[property] || [property]
   for (const name of members) {
-    const { winner, candidates, clearPlan } = resolution.get(name)
+    const { winner, candidates, clearPlan } = clearResolution.get(name)
     // 例：.perspective 已是 border-left-width:unset，或 JSX 属性原本为 unsupported，继续返回原计划。
     // 没有当前状态声明也不补写，因此重复清除、原不可写项、常规态与 Hover 的边界仍保留。
     if (!winner?.currentState || clearPlan.action === 'unsupported' || /^unset$/i.test(winner.value.trim())) return plan
@@ -718,7 +747,7 @@ export function createStyleClearPlan(
   // 地址与 important 复用正常修改样式的实现；整组的旧声明删除、分组和提交仍由原规划器完成。
   // 单独规则权重已足够且没有原 important 时仍输出 unset；不统一加 important，也不改动普通 set 的处理。
   return {
-    ...plan, key: stylePropertyKey(property), action: 'write-unset', overridesLibrary: true, selector: destination.selector!,
-    value: preserveWriteImportant(resolution, key, 'unset', destination) as 'unset' | 'unset !important',
+    ...clearResolution.get(key).clearPlan, key: stylePropertyKey(property), action: 'write-unset', overridesLibrary: true, selector: destination.selector!,
+    value: preserveWriteImportant(clearResolution, key, 'unset', destination) as 'unset' | 'unset !important',
   }
 }
