@@ -61,7 +61,7 @@ function isEmptyChildren(children: ReactNode): boolean {
   return false
 }
 
-export function Panel ({title, titleTip, children, showReset = false, showTitle = true, showDelete = true, deleteNode, onDelete, rightColumn, deleteRef, resetFunction = () => {}, isActive = false, collapse = false, onExpand, onAdd, addTip, addOptions, onAddOption, headerRight, hideTopBorder = false, keepTopBorder = false}: PanelProps) {
+export function Panel ({title, titleTip, children, showReset = false, showTitle = true, showDelete, deleteNode, onDelete, rightColumn, deleteRef, resetFunction = () => {}, isActive = false, collapse = false, onExpand, onAdd, addTip, addOptions, onAddOption, headerRight, hideTopBorder = false, keepTopBorder = false}: PanelProps) {
   const isDark = useDarkMode()
   const isInherited = collapse === 'inherited'
   // 手动添加但尚未配置样式时，也允许用减号收起。
@@ -90,8 +90,10 @@ export function Panel ({title, titleTip, children, showReset = false, showTitle 
   useEffect(() => {
     setPanelState(collapse === true ? 'collapsed' : 'expanded')
   }, [collapse])
-  const canDelete = !isInherited && (showDelete || panelState === 'added')
-  const handleDeleteClick = showDelete ? handleDelete : () => setPanelState('collapsed')
+  // 例：<Panel collapse="inherited" showDelete={true} /> 表示业务已允许清除，应显示减号；
+  // 普通面板未传 showDelete 时沿用可删除；inherited 面板必须由业务明确允许。
+  const canDelete = isInherited ? showDelete === true : showDelete !== false || panelState === 'added'
+  const handleDeleteClick = showDelete !== false ? handleDelete : () => setPanelState('collapsed')
   const renderedRightColumn = typeof rightColumn === 'function'
     ? rightColumn({ showDelete: canDelete, onDelete: handleDeleteClick })
     : rightColumn
