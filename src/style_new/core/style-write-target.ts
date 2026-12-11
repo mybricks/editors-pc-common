@@ -22,6 +22,7 @@ export type StyleWriteTarget = {
   source: 'property-winner' | 'inline' | 'computed-highest-selector' | 'classname-fallback'
     | 'current-rule' | 'host-fallback' | 'scoped-state-fallback' | 'unsupported'
   candidates: StyleWriteCandidate[]
+  baseSelector?: string
   reason: string
 }
 
@@ -170,7 +171,7 @@ export function createStyleWriteTargetResolver(
 ) {
   let defaultTarget: StyleWriteTarget | undefined
   const getDefaultTarget = () => defaultTarget || (defaultTarget = resolveDefaultWriteTarget(tab, target))
-  return (key: string, mode?: 'current-rule' | { selector: string }): StyleWriteTarget => {
+  const resolveOriginal = (key: string, mode?: 'current-rule' | { selector: string }): StyleWriteTarget => {
     // 仅显式传入 { selector } 时进入。例：{ selector: '.perspective' } 返回该源码地址，
     // candidates 保留 CSS Modules 的完整运行时地址和权重，供清除值判断是否需要 important。
     // 原调用传 undefined 或 'current-rule'，都跳过此块，默认选址及其惰性计算顺序保持原样。
@@ -246,4 +247,114 @@ export function createStyleWriteTargetResolver(
     }
     return getDefaultTarget()
   }
+  return (key: string, mode?: 'current-rule' | { selector: string }): StyleWriteTarget => {
+    const destination = resolveOriginal(key, mode)
+    return resolveLibraryBusinessWriteTarget(destination, key, mode, tab, target, resolution)
+  }
+}
+
+/**
+ * 原业务规则压不住库的 important 样式时，先补元素上的库类，再按需补业务祖先。
+ * 这里只返回写入地址；属性值、important 和源码提交仍由原流程处理。
+ */
+function resolveLibraryBusinessWriteTarget(
+  destination: StyleWriteTarget,
+  key: string,
+  mode: 'current-rule' | { selector: string } | undefined,
+  tab: ZoneTab,
+  target: HTMLElement | null,
+  resolution: StyleResolution
+): StyleWriteTarget {
+  // 1. 只处理带源码标记的第三方组件；指定地址、祖先联动和 inline 保留原结果。
+  // 间距、圆角和边框检查整组，其他简写按已有关系展开，普通属性只检查自身。
+  const property = cssPropertyName(key)
+  const group = ['margin', 'padding', 'border-radius', 'border'].find(name =>
+    property === name || STYLE_SHORTHANDS[name].includes(property) ||
+    (name === 'border' && BORDER_KEYS.some(key => cssPropertyName(key) === property)))
+  const properties = STYLE_SHORTHANDS[group || property] || [property]
+  if (typeof mode === 'object' || tab.linkedSelector || !target ||
+    !target.getAttribute('data-library-source') || !target.getAttribute('data-zone-selector') ||
+    destination.source === 'inline' || destination.source === 'host-fallback' || !destination.selector) return destination
+  // 2. 确认原地址来自已有业务规则，例如 .sideMenuItem；找不到就不凭空生成覆盖地址。
+  const base = tab.sourceRules.find(source => source.sourceSelector === destination.selector &&
+    (source.isPageStyle || source.isComponentStyle || source.sourceSelector !== source.selectorPart))
+  if (!base) return destination
+  // 3. 找出这些属性参与竞争的库 important 声明；普通库声明仍交给原 important 逻辑。
+  // padding 检查四边，避免改完左边后，右边又选回较弱的规则；color 只检查自身。
+  const competitors = properties.flatMap(name => resolution.get(name).candidates.filter(candidate => {
+    const source = candidate.source
+    return candidate.currentState && candidate.important && !candidate.inline && candidate.specificity && source &&
+      !source.isPageStyle && !source.isComponentStyle && source.sourceSelector === source.selectorPart
+  }))
+  if (!competitors.length) return destination
+  // 4. 先比较权重，同权重再比较顺序；已有 030 业务规则能赢过库的 030 时，直接复用。
+  const covers = (candidate: StyleWriteCandidate) => competitors.every(competitor => {
+    const order = compare(candidate.specificity, competitor.specificity)
+    return order > 0 || (order === 0 && candidate.sourceOrder > competitor.sourceOrder)
+  })
+  const original = destination.candidates.find(candidate => candidate.selector === destination.selector) || {
+    selector: destination.selector, runtimeSelector: base.selectorPart,
+    specificity: calculateSafeSpecificity(base.selectorPart)!, sourceOrder: base.sourceOrder,
+  }
+  if (covers(original)) return destination
+
+  // 5. 原地址不够强才补当前元素上的库类，例如 .sideMenuItem → .sideMenuItem:global(.ant-menu-item)。
+  // selector 用于写 Less，库类保留 global；runtimeSelector 用编译后的类名算实际权重。
+  let selector = destination.selector
+  let runtimeSelector = original.runtimeSelector || base.selectorPart
+  const librarySubject = splitZoneSelectorState(competitors[0].source!.selectorPart).subject
+  const libraryClasses = subjectClassNames(librarySubject, target)
+    .filter(name => target.classList.contains(name) && !name.startsWith('css-') && !/^u_/.test(name))
+  const currentClasses = subjectClassNames(splitZoneSelectorState(runtimeSelector).subject, target)
+  const missingClasses = libraryClasses.filter(name => !currentClasses.includes(name))
+  if (libraryClasses.length) {
+    const state = splitZoneSelectorState(selector)
+    // 原地址已有 .ant-menu-item 时只改成 global，不重复添加；缺少的库类才补上。
+    let subjectSelector = state.matchSelector
+    libraryClasses.filter(name => currentClasses.includes(name)).forEach(name => {
+      subjectSelector = subjectSelector.replace(new RegExp(`\\.${name}(?![\\w-])`, 'g'), `:global(.${name})`)
+    })
+    selector = `${subjectSelector}${missingClasses.map(name => `:global(.${name})`).join('')}${state.pseudo || ''}`
+    const runtimeState = splitZoneSelectorState(runtimeSelector)
+    runtimeSelector = `${runtimeState.matchSelector}${missingClasses.map(name => `.${name}`).join('')}${runtimeState.pseudo || ''}`
+  }
+  // 6. 每次补条件后重新计算权重，够用就停止，不固定补几层。
+  // 只从同一文件、同一 CSS Modules 范围找业务祖先，防止跨到其他组件；无业务类的包装层跳过。
+  const candidate = () => ({ selector, runtimeSelector,
+    specificity: calculateSafeSpecificity(runtimeSelector)!, sourceOrder: base.sourceOrder })
+  const sourceFile = target.dataset.loc && JSON.parse(target.dataset.loc).files?.less
+  const modulePrefix = Array.from(target.classList).find(name => name.includes('__module__less--'))?.split('--')[0]
+  for (let ancestor = target.parentElement; !covers(candidate()) && ancestor; ancestor = ancestor.parentElement) {
+    const ancestorLoc = ancestor.getAttribute('data-loc')
+    const ancestorFile = ancestorLoc && JSON.parse(ancestorLoc).files?.less
+    if (sourceFile && ancestorFile && sourceFile !== ancestorFile) break
+    const ancestorModules = Array.from(ancestor.classList).filter(name => name.includes('__module__less--'))
+    if (modulePrefix && ancestorModules.length && !ancestorModules.some(name => name.startsWith(modulePrefix + '--'))) break
+    const parentSelector = collectSubjectClassSelectors(ancestor)[0]
+    if (!parentSelector) continue
+    const parentRuntime = getRuntimeSelector(ancestor, parentSelector)
+    const ancestorClasses: string[] = runtimeSelector.slice(0, runtimeSelector.length - splitZoneSelectorState(runtimeSelector).subject.length)
+      .match(/\.[a-zA-Z_][a-zA-Z0-9_-]*/g) || []
+    if (!ancestorClasses.includes(parentRuntime)) {
+      // 地址还没有这个祖先：补 .sideMenu，020 → 030，足够覆盖时不再往上找。
+      selector = `${parentSelector} ${selector}`
+      runtimeSelector = `${parentRuntime} ${runtimeSelector}`
+    } else {
+      // 已有 .sideMenu 但仍不够：尝试补该祖先上实际匹配的库类，不重复业务类凑权重。
+      // 例如同为 030 且库排在后面，补成 .sideMenu:global(.ant-menu-inline) ...，变为 040。
+      const libraryPath = competitors[0].source!.selectorPart
+      const ancestorPath = libraryPath.slice(0, libraryPath.length - librarySubject.length).trim()
+      const parentClasses = subjectClassNames(splitZoneSelectorState(ancestorPath).subject, ancestor)
+        .filter(name => ancestor.classList.contains(name) && !ancestorClasses.includes(`.${name}`))
+      if (parentClasses.length) {
+        selector = selector.replace(parentSelector, parentSelector + parentClasses.map(name => `:global(.${name})`).join(''))
+        runtimeSelector = runtimeSelector.replace(parentRuntime, parentRuntime + parentClasses.map(name => `.${name}`).join(''))
+      }
+    }
+  }
+  // 7. 仍不够就保留原地址；够用则返回新地址及原业务地址，供后续写入和清除使用。
+  // 例如 selector 为 .sideMenu .sideMenuItem:global(.ant-menu-item)，baseSelector 为 .sideMenuItem。
+  if (!covers(candidate())) return destination
+  return { ...destination, selector, baseSelector: destination.selector,
+    candidates: [candidate()], reason: 'library-important-business-scope' }
 }
