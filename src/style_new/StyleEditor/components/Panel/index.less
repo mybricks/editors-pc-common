@@ -117,6 +117,8 @@
 
       width: 22px;
       height: 22px;
+      // 例：22×22 的折叠加号默认和 hover 都是 5px 圆角，鼠标停在角落时不会反复进出。
+      border-radius: 5px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -124,7 +126,6 @@
       &:hover {
         opacity: 1;
         background-color: var(--style-editor-action-hover-bg, rgba(0, 0, 0, 0.05));
-        border-radius: 5px;
       }
 
     }
@@ -144,6 +145,8 @@
 
       width: 22px;
       height: 22px;
+      // 例：展开后的 22×22 新增加号保持 5px 圆角，hover 只改变颜色和透明度。
+      border-radius: 5px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -153,7 +156,6 @@
       &:hover {
         opacity: 1;
         background-color: var(--style-editor-action-hover-bg, rgba(0, 0, 0, 0.05));
-        border-radius: 5px;
       }
 
     }
