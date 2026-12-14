@@ -13,7 +13,7 @@ import {
   APPLY_VARIABLE_ACTION,
 } from '../../components'
 import { allEqual } from '../../utils'
-import { useDragNumber, useLengthInputDrag, useLengthVarBinding, isCssVarValue } from '../../hooks'
+import { useLengthInputDrag, useLengthVarBinding, isCssVarValue } from '../../hooks'
 import { useStyleDisplayValue } from '../../hooks/useStyleDisplayValue'
 import { expandFourShorthand } from '../../../core/shorthand-normalizer'
 import type { ChangeEvent, PanelBaseProps } from '../../type'
@@ -159,7 +159,6 @@ export function BorderRadius({ value, onChange: fallbackOnChange, config, collap
   const [radiusValue, setRadiusValue] = useState(() => expandBorderRadiusShorthand(editorValue))
   const [emptyAfterClear, setEmptyAfterClear] = useState(false)
   const radiusValueRef = useRef(radiusValue)
-  const getConfiguredDragProps = useDragNumber({ continuous: true })
   const allRadiusClear = useStyleClear(RADIUS_KEYS)
   const shorthandRadiusClear = useStyleClear('borderRadius', { mode: 'remove-declaration', fallbackOnChange })
   const editorOptions = context?.editConfig.options
@@ -297,13 +296,12 @@ export function BorderRadius({ value, onChange: fallbackOnChange, config, collap
 
   const renderInput = (binding: ReturnType<typeof useLengthVarBinding>, icon: React.ReactNode, key: typeof RADIUS_KEYS[number], tip: string, rawValue: unknown, style: CSSProperties) => {
     const clearable = !!fieldClear[key].clear || (isSoloEdit && rawValue != null)
+    const dragValue = rawValue == null || rawValue === '' ? radiusPreview[key] : rawValue
     return (
     <>
       <div className={css.icon} ref={binding.anchorRef} {...(binding.varRef
         ? binding.dragProps(`${lang.dragAdjust} ${tip}${lang.dragUnbindSuffix}`)
-        : (rawValue == null || rawValue === '') && radiusPreview[key]
-          ? splitDragProps[key](radiusPreview[key], `${lang.dragAdjust} ${tip}`)
-          : getConfiguredDragProps(rawValue, `${lang.dragAdjust} ${tip}`))}>{icon}</div>
+        : splitDragProps[key](dragValue, `${lang.dragAdjust} ${tip}`))}>{icon}</div>
       <VariableNumberInput
         binding={binding}
         chipStyle={CHIP_STYLE}
@@ -340,7 +338,7 @@ export function BorderRadius({ value, onChange: fallbackOnChange, config, collap
             ? radiusAllVar.dragProps(`${lang.dragAdjust} ${lang.radiusTip}${lang.dragUnbindSuffix}`)
             : (radiusValue.borderTopLeftRadius == null || radiusValue.borderTopLeftRadius === '') && unifiedPreview
               ? getUnifiedDragProps(unifiedPreview, `${lang.dragAdjust} ${lang.radiusTip}`)
-              : getConfiguredDragProps(radiusValue.borderTopLeftRadius, `${lang.dragAdjust} ${lang.radiusTip}`))}><BorderRadiusSplitOutlined /></div>
+              : getUnifiedDragProps(radiusValue.borderTopLeftRadius, `${lang.dragAdjust} ${lang.radiusTip}`))}><BorderRadiusSplitOutlined /></div>
           <VariableNumberInput
             binding={radiusAllVar}
             chipStyle={CHIP_STYLE}
