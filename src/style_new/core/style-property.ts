@@ -12,6 +12,7 @@ import { createStyleWriteTargetResolver } from './style-write-target'
 import { preserveWriteImportant } from './write-priority'
 import { findCascadeWinnerDetail } from './cascade-winner'
 import { normalizeBackgroundLonghandValue } from '../StyleEditor/helper/background-longhand'
+import { getRuntimeSelector } from './build-solo-selector'
 
 export const cssPropertyName = (key: string) => key.startsWith('--')
   ? key
@@ -334,13 +335,21 @@ export function createStyleResolution(tab: ZoneTab, target: HTMLElement | null =
       const remaining = candidates.filter(c => c.label !== selector)
       if (value != null) {
         const source = tab.sourceRules.find(s => s.sourceSelector === selector)
+        // 新覆盖规则尚未编译时，仍记录实际权重，否则连续清除又会把库值当成赢家。
+        let runtimeSelector = selector.replace(/:global\((\.[\w.-]+)\)/g, '$1')
+        if (!source && selector !== 'inline') {
+          for (let element: Element | null = target; element; element = element.parentElement) {
+            runtimeSelector = getRuntimeSelector(element, runtimeSelector)
+          }
+        }
         remaining.push({
           property: authoredProperty,
           value: String(value).replace(/\s*!important\s*$/i, '').trim(),
           important: /!important\s*$/i.test(String(value)),
           label: selector,
           source: previous?.source || source,
-          specificity: previous?.specificity || (source && calculateSafeSpecificity(source.selectorPart, target)),
+          specificity: previous?.specificity || (source && calculateSafeSpecificity(source.selectorPart, target)) ||
+            calculateSafeSpecificity(runtimeSelector, target),
           sourceOrder: previous?.sourceOrder ?? source?.sourceOrder ?? Number.MAX_SAFE_INTEGER,
           inline: selector === 'inline',
           currentState: true,
@@ -688,7 +697,8 @@ export function createStyleClearPlan(
   // 只有 .kwaid-btn 库规则或选址结果是 host-fallback 时，返回原计划，不新造业务 class 或改变宿主路径。
   const resolveWriteTarget = createStyleWriteTargetResolver(current, target, resolution)
   const writeTarget = resolveWriteTarget(key)
-  const hasBusinessTarget = current.sourceRules.some(source => source.sourceSelector === writeTarget.selector &&
+  const hasBusinessTarget = current.sourceRules.some(source =>
+    (source.sourceSelector === writeTarget.selector || source.sourceSelector === writeTarget.baseSelector) &&
     (source.isPageStyle || source.isComponentStyle || source.sourceSelector !== source.selectorPart))
   if (writeTarget.source === 'host-fallback' || !hasBusinessTarget) return plan
 
