@@ -1344,11 +1344,13 @@ function applyStyleChangeInternal({
         (item.key === 'WebkitTextFillColor' || item.key === 'webkitTextFillColor') &&
         item.value == null
     )
-  // 单独编辑仍固定写入专属地址；优先级按当前 Tab 和简写成员计算，避免漏掉库或业务 important。
+  // 单独编辑第三方组件时，检查旧样式，避免新值写入后仍被覆盖。
   let soloPriorityItems = normalRawItems
   if (isSoloEditWrite && typeof selector === 'string' && isLibraryStyleTarget(realTargetDom, clearSourceTab)) {
     const resolution = getStyleResolution(clearSourceTab, realTargetDom)
+    // 按当前单独地址计算权重，不改写公共规则。
     const resolveWriteTarget = createStyleWriteTargetResolver(clearSourceTab, realTargetDom, resolution)
+    // 逐项按需补 important；改 padding-left 时也考虑旧的 padding 简写。
     soloPriorityItems = normalRawItems.map(item => ({ ...item,
       value: preserveWriteImportant(resolution, item.key, item.value, resolveWriteTarget(item.key, { selector })),
     }))
