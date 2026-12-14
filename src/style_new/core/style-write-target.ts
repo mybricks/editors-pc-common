@@ -249,7 +249,16 @@ export function createStyleWriteTargetResolver(
   }
   return (key: string, mode?: 'current-rule' | { selector: string }): StyleWriteTarget => {
     const destination = resolveOriginal(key, mode)
-    return resolveLibraryBusinessWriteTarget(destination, key, mode, tab, target, resolution)
+    // 第三方组件有源码标记，且原选址落到 class 规则时，才检查是否需要补足权重。
+    // 显式指定地址、祖先状态联动、inline 和宿主兜底不进入这里，保留原选址结果。
+    if (typeof mode !== 'object' && !tab.linkedSelector && target &&
+      target.getAttribute('data-library-source') && target.getAttribute('data-zone-selector') &&
+      destination.source !== 'inline' && destination.source !== 'host-fallback' && destination.selector) {
+      return resolveLibraryBusinessWriteTarget(destination as StyleWriteTarget & { selector: string }, key, tab, target, resolution)
+    } else {
+      // 其他操作直接保留原选址结果。
+      return destination
+    }
   }
 }
 
@@ -258,23 +267,18 @@ export function createStyleWriteTargetResolver(
  * 这里只返回写入地址；属性值、important 和源码提交仍由原流程处理。
  */
 function resolveLibraryBusinessWriteTarget(
-  destination: StyleWriteTarget,
+  destination: StyleWriteTarget & { selector: string },
   key: string,
-  mode: 'current-rule' | { selector: string } | undefined,
   tab: ZoneTab,
-  target: HTMLElement | null,
+  target: HTMLElement,
   resolution: StyleResolution
 ): StyleWriteTarget {
-  // 1. 只处理带源码标记的第三方组件；指定地址、祖先联动和 inline 保留原结果。
-  // 间距、圆角和边框检查整组，其他简写按已有关系展开，普通属性只检查自身。
+  // 1. 间距、圆角和边框检查整组，其他简写按已有关系展开，普通属性只检查自身。
   const property = cssPropertyName(key)
   const group = ['margin', 'padding', 'border-radius', 'border'].find(name =>
     property === name || STYLE_SHORTHANDS[name].includes(property) ||
     (name === 'border' && BORDER_KEYS.some(key => cssPropertyName(key) === property)))
   const properties = STYLE_SHORTHANDS[group || property] || [property]
-  if (typeof mode === 'object' || tab.linkedSelector || !target ||
-    !target.getAttribute('data-library-source') || !target.getAttribute('data-zone-selector') ||
-    destination.source === 'inline' || destination.source === 'host-fallback' || !destination.selector) return destination
   // 2. 确认原地址来自已有业务规则，例如 .sideMenuItem；找不到就不凭空生成覆盖地址。
   const base = tab.sourceRules.find(source => source.sourceSelector === destination.selector &&
     (source.isPageStyle || source.isComponentStyle || source.sourceSelector !== source.selectorPart))
