@@ -1135,6 +1135,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
             );
 
             // 例：字体框宽 220px 时菜单至少同宽，较长的字体名可撑宽菜单，超过视口时换行。
+            // 例：悬停 Arial, serif 时，即使出现清空按钮也保留“字体：Arial，serif”提示，单选 Arial 同理。
             return isMultiMode ? (
               // 多字体模式：搜索 "rob" 只筛选候选 Roboto，已选字体及其优先级仍由原有多选链路维护。
               <Select
@@ -1169,6 +1170,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                 multiple={true}
                 value={innerFontFamily}
                 clearable={!!familyField.clear}
+                keepTipOnHover
                 onClear={handleFontFamilyClear}
                 onChange={(newValue: string[]) => {
                   let nextValue = newValue.filter((item) => item !== "inherit");
@@ -1226,6 +1228,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                 matchTriggerWidth
                 value={innerFontFamily?.[0] && innerFontFamily[0] !== 'inherit' ? (innerFontFamily[0]?.startsWith('var') ? formatCssVarTitle(parseCssVar(innerFontFamily[0])?.varName ?? '', themeVars) : innerFontFamily[0]) : undefined}
                 clearable={!!familyField.clear}
+                keepTipOnHover
                 onClear={handleFontFamilyClear}
                 onChange={(newValue: string) => {
                   setInnerFontFamily([newValue]);
