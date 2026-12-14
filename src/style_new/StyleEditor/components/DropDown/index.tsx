@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect, ReactNode, useCallback, useImperativeHandle, CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
-import { CheckOutlined } from "../";
+import { CheckOutlined, SketchCloseIcon } from "../";
 import { ClearButton } from "../ClearButton";
 import { question as QuestionIcon } from "../../../icon/question";
 import { Search } from "../../icons/Search";
@@ -502,7 +502,8 @@ const Items = React.forwardRef<HTMLDivElement, ItemsProps>((props, forwardRef) =
               onClick(value, isAction);
             }}
           >
-            ×
+            {/* 例如悬停 serif 行时，叉号与拖动手柄垂直居中，不受面板字体基线影响。 */}
+            {SketchCloseIcon}
           </span>
         )}
         {isDraggable && (

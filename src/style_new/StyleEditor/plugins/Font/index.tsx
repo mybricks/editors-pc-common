@@ -264,8 +264,6 @@ function mergeFontOptionsByValue(...optionGroups: FontFamilyOption[][]): FontFam
   return Array.from(map.values());
 }
 
-const FONT_MULTI_MAX = 4;
-
 function parseFontFamily(fontFamily: any): string[] {
   if (!fontFamily || fontFamily === 'inherit') return [];
   const arr = Array.isArray(fontFamily)
@@ -274,7 +272,8 @@ function parseFontFamily(fontFamily: any): string[] {
         .split(',')
         .filter(Boolean)
         .map((item: string) => item.trim().replace(/^["']|["']$/g, ''));
-  return arr.slice(0, FONT_MULTI_MAX);
+  // font-family: A, B, Georgia, "Times New Roman", serif 要完整回显，第五项 serif 也保留。
+  return arr;
 }
 
 /** 解析当前 textDecoration，返回 'underline' | 'line-through' | 'none' */
@@ -411,7 +410,6 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
     const declared = normalFontResolution?.get(key).winner?.value;
     return declared && !/^(inherit|initial|unset|revert|revert-layer)$/i.test(declared.trim()) ? declared : computed;
   };
-  const outterFontFamilyOptions = normalizeFontfaceOptions(editConfig?.fontfaces || []);
   const textFillStyleRef = useRef<Record<string, any>>(value as Record<string, any>);
   const [textFillAuthored, setTextFillAuthored] = useState(() =>
     colorConfigured
@@ -562,15 +560,19 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
     ? innerFontFamily?.[0] ? quoteIfNeeded(innerFontFamily[0]) : ''
     : normalFontFamily || computedFontFamily;
 
-  const [isMultiMode, setIsMultiMode] = useState(false);
+  // font-family: Georgia, serif 直接展示两项；只有 Arial 时仍可手动切到多字体再添加。
+  const [manualMultiMode, setManualMultiMode] = useState(false);
+  const isMultiMode = manualMultiMode || (innerFontFamily?.length ?? 0) > 1;
+  useEffect(() => setManualMultiMode(false), [targetDom]);
 
-  const fontFamilyOptions = useCallback(() => {
+  // font-family: Arial, "Brand Sans", serif 的三个提示名和下拉列表共用同一份候选，避免逐项重新合并。
+  const fontFamilyOptions = useMemo(() => {
     const configFontfaces = normalizeFontfaceOptions(cfg.fontfaces as ExternalFontface[]);
     // 固定顺序：预设 → config注入 → context注入，不受当前选中值影响
     const baseOptions = mergeFontOptionsByValue(
       (FONT_FAMILY_OPTIONS as FontFamilyOption[]).map(withFontFamilyPreview),
       configFontfaces,
-      outterFontFamilyOptions,
+      normalizeFontfaceOptions(editConfig?.fontfaces || []),
     );
     // 兼容旧数据：当前选中字体不在任何列表中时，追加到末尾（inherit 不作为字体项追加）
     const extraOptions = (innerFontFamily || [])
@@ -579,13 +581,13 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
     return extraOptions.length > 0
       ? mergeFontOptionsByValue(baseOptions, extraOptions)
       : baseOptions;
-  }, [cfg.fontfaces, innerFontFamily, outterFontFamilyOptions]);
+  }, [cfg.fontfaces, innerFontFamily, editConfig?.fontfaces]);
 
   const previewFamily = parseFontFamily(normalFontFamily)[0] || inheritedFontFamily;
   // 字体绑定的变量按 title / xxx-xx 风格展示
   const fontFamilyDisplayValue = fontFamilyAuthored ? undefined
     : isCssVarValue(previewFamily) ? formatCssVarTitle(parseCssVar(String(previewFamily))?.varName ?? '', themeVars)
-      : fontFamilyOptions().find(option => option.value === previewFamily)?.label ?? previewFamily;
+      : fontFamilyOptions.find(option => option.value === previewFamily)?.label ?? previewFamily;
   const textAlignValue = value.textAlign ?? getFontPreview('textAlign', context?.getStyleDisplayPreview?.('textAlign'));
 
   const getTextAlignOptions = useCallback(() => {
@@ -1114,7 +1116,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                       setFontFamilyAuthored(true);
                       onChange({ key: 'fontFamily', value: quoteIfNeeded(first[0]) });
                     }
-                    setIsMultiMode(false);
+                    setManualMultiMode(false);
                   }}
                 >
                   {lang.fontSingle}
@@ -1124,7 +1126,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                   onClick={(e) => {
                     e.stopPropagation();
                     if (isMultiMode) return;
-                    setIsMultiMode(true);
+                    setManualMultiMode(true);
                   }}
                 >
                   {lang.fontMultiple}
@@ -1143,7 +1145,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                     innerFontFamily
                       ?.map?.(
                         (item) =>
-                          fontFamilyOptions().find(
+                          fontFamilyOptions.find(
                             (option) => option.value === item
                           )?.label ?? item
                       )
@@ -1162,7 +1164,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                   emptyText: lang.noMatchingFonts,
                   selectedEmptyText: lang.matchingFontsSelected,
                 }}
-                options={fontFamilyOptions()}
+                options={fontFamilyOptions}
                 matchTriggerWidth
                 multiple={true}
                 value={innerFontFamily}
@@ -1170,18 +1172,18 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                 onClear={handleFontFamilyClear}
                 onChange={(newValue: string[]) => {
                   let nextValue = newValue.filter((item) => item !== "inherit");
-                  // 新增的字体插到第一位
+                  // 给 A, B, C, D, serif 添加 Arial，写回 Arial, A, B, C, D, serif，保留所有回退字体。
                   const prev = innerFontFamily ?? [];
                   const added = nextValue.find(v => !prev.includes(v));
                   if (added) {
                     nextValue = [added, ...nextValue.filter(v => v !== added)];
                   }
-                  // 最多保留 FONT_MULTI_MAX 个
-                  nextValue = nextValue.slice(0, FONT_MULTI_MAX);
                   if (!nextValue.length) {
                     handleFontFamilyClear();
                     return;
                   }
+                  // 从 Arial, Roboto 删到 Arial 后继续多选，添加 Helvetica 得到 Helvetica, Arial。
+                  setManualMultiMode(true);
                   setFontFamilyAuthored(true);
                   onChange({
                     key: 'fontFamily',
@@ -1207,7 +1209,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                 tip={
                   lang.fontFamilyTip +
                   (innerFontFamily?.[0] && innerFontFamily[0] !== "inherit"
-                    ? "：" + (fontFamilyOptions().find(o => o.value === innerFontFamily[0])?.label ?? innerFontFamily[0])
+                    ? "：" + (fontFamilyOptions.find(o => o.value === innerFontFamily[0])?.label ?? innerFontFamily[0])
                     : "")
                 }
                 prefix={<FontFamilyOutlined />}
@@ -1220,7 +1222,7 @@ export function Font({ config, showTitle, onChange: fallbackOnChange }: FontProp
                   placeholder: lang.searchFonts,
                   emptyText: lang.noMatchingFonts,
                 }}
-                options={fontFamilyOptions()}
+                options={fontFamilyOptions}
                 matchTriggerWidth
                 value={innerFontFamily?.[0] && innerFontFamily[0] !== 'inherit' ? (innerFontFamily[0]?.startsWith('var') ? formatCssVarTitle(parseCssVar(innerFontFamily[0])?.varName ?? '', themeVars) : innerFontFamily[0]) : undefined}
                 clearable={!!familyField.clear}
