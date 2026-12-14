@@ -55,7 +55,7 @@ export function isSourceInline(candidate: StyleSourceCandidate | null): boolean 
  * 缺少 Tab、选中节点或任一标记时返回 false；普通 <div class="box"> 仍走原清空路径。
  * 统一三方清空的入口判断，并确认 Tab 已存在；是否纯清空和有可写业务规则，仍由后续判断决定。
  */
-export function isLibraryStyleTarget(target: HTMLElement | null, tab: ZoneTab | null | undefined): tab is ZoneTab {
+export function isLibraryStyleTarget(target: Element | null, tab: ZoneTab | null | undefined): tab is ZoneTab {
   return !!(tab && target?.getAttribute('data-library-source') && target.getAttribute('data-zone-selector'))
 }
 

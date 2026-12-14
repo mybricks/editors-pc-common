@@ -4,6 +4,7 @@ import { collectSubjectClassSelectors } from './build-zone-selectors-from-cssom'
 // @ts-ignore
 import { compare } from 'specificity'
 import { stylePropertyKey } from './style-shorthand-groups'
+import { isLibraryStyleTarget } from './style-property'
 import { selectorSubjectStart, splitAncestorState, splitZoneSelectorState, subjectClassNames } from './zone-tab'
 import type { ZoneSourceRule, ZoneTab } from './zone-tab'
 
@@ -236,11 +237,10 @@ export const buildSoloSelector = (
   targetDom: Element,
   baseSelector: string,
   componentRoot?: Element | null,
-  options?: { keepTopLevelFirstChild?: boolean; stateAncestor?: Element; linkedSelector?: string; sourceRules?: readonly ZoneSourceRule[] },
+  options?: { keepTopLevelFirstChild?: boolean; stateAncestor?: Element; linkedSelector?: string; sourceRules?: readonly ZoneSourceRule[]; tab?: ZoneTab | null },
 ): string => {
   // 只适配有源码标记的第三方组件；其他单独定位及祖先状态联动继续使用原生成过程。
-  if (options?.sourceRules && !options.linkedSelector && targetDom.getAttribute('data-library-source') &&
-    targetDom.getAttribute('data-zone-selector')) {
+  if (options?.sourceRules && !options.linkedSelector && isLibraryStyleTarget(targetDom, options.tab)) {
     return buildLibrarySoloSelector(targetDom, baseSelector, componentRoot, options.sourceRules)
   }
 
@@ -439,12 +439,12 @@ export const getSavedSoloStyle = (
   stateAncestor?: Element,
   linkedSelector?: string,
   sourceRules?: readonly ZoneSourceRule[],
+  tab?: ZoneTab | null,
 ): SavedSoloStyle | null => {
   // 先生成同一份源码 selector，再把 class 映射成 CSS Modules 运行时 class 去找规则
-  const sourceSelector = buildSoloSelector(targetDom, baseSelector, componentRoot, { stateAncestor, linkedSelector, sourceRules })
+  const sourceSelector = buildSoloSelector(targetDom, baseSelector, componentRoot, { stateAncestor, linkedSelector, sourceRules, tab })
   let runtimeSelector: string | null
-  if ((stateAncestor && linkedSelector) || (sourceRules && !linkedSelector && targetDom.getAttribute('data-library-source') &&
-    targetDom.getAttribute('data-zone-selector'))) {
+  if ((stateAncestor && linkedSelector) || (sourceRules && !linkedSelector && isLibraryStyleTarget(targetDom, tab))) {
     // 写入和恢复共用同一份定位，只将源码 class 映射为运行时 class。
     runtimeSelector = sourceSelector.replace(/:global\((\.[\w.-]+)\)/g, '$1')
     let current: Element | null = targetDom

@@ -1052,7 +1052,7 @@ export function applyStyleChange(params: ApplyStyleChangeParams): ApplyStyleChan
     // 找回当前元素对应的状态祖先，生成它的单独规则地址，供批量编辑识别已有的单独样式。
     // 如第二组文字生成 .A:nth-child(2):hover .B:nth-child(1)，Hover 仍放在父级 A 上。
     const stateAncestor = tab.ancestorStateLink ? resolveStateLinkAncestor(target, tab.ancestorStateLink) || undefined : undefined
-    const expectedSelector = buildSoloSelector(target, tab.linkedSelector ? tab.baseSelector : tab.selector, componentRoot, { stateAncestor, linkedSelector: tab.linkedSelector, sourceRules: getSoloSourceRules(tab) })
+    const expectedSelector = buildSoloSelector(target, tab.linkedSelector ? tab.baseSelector : tab.selector, componentRoot, { stateAncestor, linkedSelector: tab.linkedSelector, sourceRules: getSoloSourceRules(tab), tab })
     // 联动默认地址即使已有父级 nth，也不能当作额外的子级单独规则清理。
     if (expectedSelector !== tab.linkedSelector && expectedSelector.includes(' ') && expectedSelector.includes(':nth-child(')) {
       // 只取当前元素、当前状态的单独规则，交给下方原批量流程处理，不带入其他实例或状态。

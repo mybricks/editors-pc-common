@@ -380,15 +380,15 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
       return snapshot.style
     }
     return selectedTarget && baseSelector
-      ? getSavedSoloStyle(selectedTarget, soloBaseSelector || baseSelector, componentRoot, getDocument(), stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules)
+      ? getSavedSoloStyle(selectedTarget, soloBaseSelector || baseSelector, componentRoot, getDocument(), stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules, activeZoneTab)
       : null
-  }, [selectedTarget, baseSelector, soloBaseSelector, stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules, componentRoot, key, isSoloEdit])
+  }, [selectedTarget, baseSelector, soloBaseSelector, stateAncestor, activeZoneTab, soloSourceRules, componentRoot, key, isSoloEdit])
 
   const expectedSoloSelector = useMemo(() => {
     return selectedTarget && baseSelector
-      ? buildSoloSelector(selectedTarget, soloBaseSelector || baseSelector, componentRoot, { stateAncestor, linkedSelector: activeZoneTab?.linkedSelector, sourceRules: soloSourceRules })
+      ? buildSoloSelector(selectedTarget, soloBaseSelector || baseSelector, componentRoot, { stateAncestor, linkedSelector: activeZoneTab?.linkedSelector, sourceRules: soloSourceRules, tab: activeZoneTab })
       : null
-  }, [selectedTarget, baseSelector, soloBaseSelector, stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules, componentRoot])
+  }, [selectedTarget, baseSelector, soloBaseSelector, stateAncestor, activeZoneTab, soloSourceRules, componentRoot])
 
   const onZoneTabSelect = useCallback(
     (idx: number) => {
@@ -415,6 +415,7 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
               stateAncestor: nextTab?.ancestorStateLink ? resolveStateLinkAncestor(selectedTarget, nextTab.ancestorStateLink) || undefined : undefined,
               linkedSelector: nextTab?.linkedSelector,
               sourceRules: nextTab && getSoloSourceRules(nextTab),
+              tab: nextTab,
             })
           : null
         if (nextSoloSelector) {
@@ -536,7 +537,7 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
     useBatchStyleSourcesRef.current = true
     if (soloSelector && selectedTarget && baseSelector) {
       // 子面板写入不一定触发 Shell 渲染，退出前读取最新规则再备份和删除。
-      const savedSoloStyle = getSavedSoloStyle(selectedTarget, soloBaseSelector || baseSelector, componentRoot, getDocument(), stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules)
+      const savedSoloStyle = getSavedSoloStyle(selectedTarget, soloBaseSelector || baseSelector, componentRoot, getDocument(), stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules, activeZoneTab)
       if (savedSoloStyle) {
         // 只备份和删除当前元素的完整规则；共用的手写短规则保持不动。
         const soloRules = savedSoloStyle.rules.filter(rule => rule.selector === expectedSoloSelector)
@@ -596,7 +597,7 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
     componentRoot,
     soloBaseSelector,
     stateAncestor,
-    activeZoneTab?.linkedSelector,
+    activeZoneTab,
     soloSourceRules,
     expectedSoloSelector,
     refreshBatchMeta,
@@ -749,11 +750,11 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
 
   const onBatchStyleSourceChange = useCallback(() => {
     if (!pendingBatchStyleRefreshRef.current || !selectedTarget || !baseSelector) return
-    const currentSoloStyle = getSavedSoloStyle(selectedTarget, soloBaseSelector || baseSelector, componentRoot, getDocument(), stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules)
+    const currentSoloStyle = getSavedSoloStyle(selectedTarget, soloBaseSelector || baseSelector, componentRoot, getDocument(), stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules, activeZoneTab)
     if (currentSoloStyle?.rules.some(rule => rule.selector === expectedSoloSelector)) return
     pendingBatchStyleRefreshRef.current = false
     setKey(k => k + 1)
-  }, [selectedTarget, baseSelector, soloBaseSelector, stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules, componentRoot, expectedSoloSelector])
+  }, [selectedTarget, baseSelector, soloBaseSelector, stateAncestor, activeZoneTab, soloSourceRules, componentRoot, expectedSoloSelector])
 
   const editor = useMemo(() => {
     let { resolvedEditConfig, activeSelector } = resolveActiveEditContext()
