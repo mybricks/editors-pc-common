@@ -30,6 +30,7 @@ import { useZoneSelectors } from './hooks/useZoneSelectors'
 import {
   buildSoloSelector,
   getSavedSoloStyle,
+  getSoloSourceRules,
 } from './core/build-solo-selector'
 import type { SavedSoloStyle } from './core/build-solo-selector'
 import { excludeSoloSources, getZoneTabLabels } from './core/zone-tab'
@@ -362,6 +363,9 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
     // 添加新的zonetab，只建立编辑上下文，不写空 CSS，也不额外开启后代自身状态。
     addZoneTab(ancestorStateLinkCandidate)
   }, [ancestorStateLinkCandidate, addZoneTab])
+  const soloSourceRules = useMemo(() => activeZoneTab
+    ? getSoloSourceRules(activeZoneTab)
+    : undefined, [activeZoneTab])
   const soloBaseSelector = activeZoneTab?.ancestorStateLink ? activeZoneTab.baseSelector : baseSelector
   const stateAncestor = activeZoneTab?.ancestorStateLink
     ? resolveStateLinkAncestor(selectedTarget, activeZoneTab.ancestorStateLink) || undefined
@@ -376,15 +380,15 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
       return snapshot.style
     }
     return selectedTarget && baseSelector
-      ? getSavedSoloStyle(selectedTarget, soloBaseSelector || baseSelector, componentRoot, getDocument(), stateAncestor, activeZoneTab?.linkedSelector)
+      ? getSavedSoloStyle(selectedTarget, soloBaseSelector || baseSelector, componentRoot, getDocument(), stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules)
       : null
-  }, [selectedTarget, baseSelector, soloBaseSelector, stateAncestor, activeZoneTab?.linkedSelector, componentRoot, key, isSoloEdit])
+  }, [selectedTarget, baseSelector, soloBaseSelector, stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules, componentRoot, key, isSoloEdit])
 
   const expectedSoloSelector = useMemo(() => {
     return selectedTarget && baseSelector
-      ? buildSoloSelector(selectedTarget, soloBaseSelector || baseSelector, componentRoot, { stateAncestor, linkedSelector: activeZoneTab?.linkedSelector })
+      ? buildSoloSelector(selectedTarget, soloBaseSelector || baseSelector, componentRoot, { stateAncestor, linkedSelector: activeZoneTab?.linkedSelector, sourceRules: soloSourceRules })
       : null
-  }, [selectedTarget, baseSelector, soloBaseSelector, stateAncestor, activeZoneTab?.linkedSelector, componentRoot])
+  }, [selectedTarget, baseSelector, soloBaseSelector, stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules, componentRoot])
 
   const onZoneTabSelect = useCallback(
     (idx: number) => {
@@ -410,6 +414,7 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
           ? buildSoloSelector(selectedTarget, nextTab?.ancestorStateLink ? nextTab.baseSelector : zoneSelectorList[idx], componentRoot, {
               stateAncestor: nextTab?.ancestorStateLink ? resolveStateLinkAncestor(selectedTarget, nextTab.ancestorStateLink) || undefined : undefined,
               linkedSelector: nextTab?.linkedSelector,
+              sourceRules: nextTab && getSoloSourceRules(nextTab),
             })
           : null
         if (nextSoloSelector) {
@@ -531,7 +536,7 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
     useBatchStyleSourcesRef.current = true
     if (soloSelector && selectedTarget && baseSelector) {
       // 子面板写入不一定触发 Shell 渲染，退出前读取最新规则再备份和删除。
-      const savedSoloStyle = getSavedSoloStyle(selectedTarget, soloBaseSelector || baseSelector, componentRoot, getDocument(), stateAncestor, activeZoneTab?.linkedSelector)
+      const savedSoloStyle = getSavedSoloStyle(selectedTarget, soloBaseSelector || baseSelector, componentRoot, getDocument(), stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules)
       if (savedSoloStyle) {
         // 只备份和删除当前元素的完整规则；共用的手写短规则保持不动。
         const soloRules = savedSoloStyle.rules.filter(rule => rule.selector === expectedSoloSelector)
@@ -592,6 +597,7 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
     soloBaseSelector,
     stateAncestor,
     activeZoneTab?.linkedSelector,
+    soloSourceRules,
     expectedSoloSelector,
     refreshBatchMeta,
     shellComId,
@@ -743,11 +749,11 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
 
   const onBatchStyleSourceChange = useCallback(() => {
     if (!pendingBatchStyleRefreshRef.current || !selectedTarget || !baseSelector) return
-    const currentSoloStyle = getSavedSoloStyle(selectedTarget, soloBaseSelector || baseSelector, componentRoot, getDocument(), stateAncestor, activeZoneTab?.linkedSelector)
+    const currentSoloStyle = getSavedSoloStyle(selectedTarget, soloBaseSelector || baseSelector, componentRoot, getDocument(), stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules)
     if (currentSoloStyle?.rules.some(rule => rule.selector === expectedSoloSelector)) return
     pendingBatchStyleRefreshRef.current = false
     setKey(k => k + 1)
-  }, [selectedTarget, baseSelector, soloBaseSelector, stateAncestor, activeZoneTab?.linkedSelector, componentRoot, expectedSoloSelector])
+  }, [selectedTarget, baseSelector, soloBaseSelector, stateAncestor, activeZoneTab?.linkedSelector, soloSourceRules, componentRoot, expectedSoloSelector])
 
   const editor = useMemo(() => {
     let { resolvedEditConfig, activeSelector } = resolveActiveEditContext()
