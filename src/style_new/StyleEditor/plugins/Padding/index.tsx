@@ -1,6 +1,5 @@
 import React, {
   useMemo,
-  useState,
   useCallback,
   CSSProperties
 } from 'react'
@@ -56,7 +55,7 @@ export function Padding({value, onChange: fallbackOnChange, config, showTitle, c
     handleChange, handleUnifiedChange, handleExpand, handleSwitchToUnified, refresh,
     canResetSide, unifiedCanClear, canReset,
   } = useBoxSpacingEditor({ property: 'padding', value, onChange: fallbackOnChange })
-  const [splitPaddingIcon, setSplitPaddingIcon] = useState(<PaddingTopOutlined/>)
+  // 例如 padding-left 从 3px 拖到 43px，聚焦时不更新图标状态，避免重绘把 43 覆盖成旧值。
   const getDragProps = useDragNumber({ continuous: true })
 
   // 统一模式与四边各自持有绑定态：统一模式绑一个变量即写四边同值（对齐 Figma）
@@ -201,7 +200,6 @@ export function Padding({value, onChange: fallbackOnChange, config, showTitle, c
                       onAction: (action) => {
                         if (action === APPLY_VARIABLE_ACTION) leftVar.openPicker()
                       },
-                      onFocus: () => setSplitPaddingIcon(<PaddingLeftOutlined/>),
                       tip: lang.paddingLeftLabel
                     }}
                   />
@@ -240,7 +238,6 @@ export function Padding({value, onChange: fallbackOnChange, config, showTitle, c
                       onAction: (action) => {
                         if (action === APPLY_VARIABLE_ACTION) topVar.openPicker()
                       },
-                      onFocus: () => setSplitPaddingIcon(<PaddingTopOutlined/>),
                       tip: lang.paddingTopLabel
                     }}
                   />
@@ -281,7 +278,6 @@ export function Padding({value, onChange: fallbackOnChange, config, showTitle, c
                       onAction: (action) => {
                         if (action === APPLY_VARIABLE_ACTION) rightVar.openPicker()
                       },
-                      onFocus: () => setSplitPaddingIcon(<PaddingRightOutlined/>),
                       tip: lang.paddingRightLabel
                     }}
                   />
@@ -320,7 +316,6 @@ export function Padding({value, onChange: fallbackOnChange, config, showTitle, c
                       onAction: (action) => {
                         if (action === APPLY_VARIABLE_ACTION) bottomVar.openPicker()
                       },
-                      onFocus: () => setSplitPaddingIcon(<PaddingBottomOutlined/>),
                       tip: lang.paddingBottomLabel
                     }}
                   />
