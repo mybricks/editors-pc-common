@@ -1,6 +1,5 @@
 import React, {
   useMemo,
-  useState,
   useCallback,
   CSSProperties
 } from 'react'
@@ -131,7 +130,7 @@ export function Margin ({value, onChange: fallbackOnChange, config, showTitle, c
     handleChange, handleUnifiedChange, handleExpand, handleSwitchToUnified, refresh,
     canResetSide, unifiedCanClear, canReset,
   } = useBoxSpacingEditor({ property: 'margin', value, onChange: fallbackOnChange })
-  const [splitMarginIcon, setSplitMarginIcon] = useState(<MarginTopOutlined />)
+  // 例如 margin-left 从 3px 拖到 43px，聚焦时不更新图标状态，避免重绘把 43 覆盖成旧值。
   const getDragProps = useDragNumber({ continuous: true, min: -Infinity })
   const cfg = useMemo(() => ({ ...DEFAULT_CONFIG, ...(config ?? {}) }), [config]);
 
@@ -277,7 +276,6 @@ export function Margin ({value, onChange: fallbackOnChange, config, showTitle, c
                       onAction: (action) => {
                         if (action === APPLY_VARIABLE_ACTION) leftVar.openPicker()
                       },
-                      onFocus: () => setSplitMarginIcon(<MarginLeftOutlined/>),
                       tip: lang.marginLeftLabel
                     }}
                   />
@@ -316,7 +314,6 @@ export function Margin ({value, onChange: fallbackOnChange, config, showTitle, c
                       onAction: (action) => {
                         if (action === APPLY_VARIABLE_ACTION) topVar.openPicker()
                       },
-                      onFocus: () => setSplitMarginIcon(<MarginTopOutlined/>),
                       tip: lang.marginTopLabel
                     }}
                   />
@@ -357,7 +354,6 @@ export function Margin ({value, onChange: fallbackOnChange, config, showTitle, c
                       onAction: (action) => {
                         if (action === APPLY_VARIABLE_ACTION) rightVar.openPicker()
                       },
-                      onFocus: () => setSplitMarginIcon(<MarginRightOutlined/>),
                       tip: lang.marginRightLabel
                     }}
                   />
@@ -396,7 +392,6 @@ export function Margin ({value, onChange: fallbackOnChange, config, showTitle, c
                       onAction: (action) => {
                         if (action === APPLY_VARIABLE_ACTION) bottomVar.openPicker()
                       },
-                      onFocus: () => setSplitMarginIcon(<MarginBottomOutlined/>),
                       tip: lang.marginBottomLabel
                     }}
                   />
