@@ -1,7 +1,15 @@
 import { classMatchesShortName } from './css-modules-match'
-import { splitTopLevelSelectors } from './selector-utils'
+import { splitTopLevelSelectors, calculateSafeSpecificity } from './selector-utils'
+import { collectSubjectClassSelectors } from './build-zone-selectors-from-cssom'
+// @ts-ignore
+import { compare } from 'specificity'
 import { stylePropertyKey } from './style-shorthand-groups'
-import { selectorSubjectStart, splitAncestorState } from './zone-tab'
+import { selectorSubjectStart, splitAncestorState, splitZoneSelectorState, subjectClassNames } from './zone-tab'
+import type { ZoneSourceRule, ZoneTab } from './zone-tab'
+
+export function getSoloSourceRules(tab: ZoneTab): ZoneSourceRule[] {
+  return Array.from(new Set([...tab.baseRules, ...tab.sourceRules]))
+}
 
 function getChildIndex(element: Element): number {
   const parent = element.parentElement
@@ -228,8 +236,13 @@ export const buildSoloSelector = (
   targetDom: Element,
   baseSelector: string,
   componentRoot?: Element | null,
-  options?: { keepTopLevelFirstChild?: boolean; stateAncestor?: Element; linkedSelector?: string },
+  options?: { keepTopLevelFirstChild?: boolean; stateAncestor?: Element; linkedSelector?: string; sourceRules?: readonly ZoneSourceRule[] },
 ): string => {
+  // 只适配有源码标记的第三方组件；其他单独定位及祖先状态联动继续使用原生成过程。
+  if (options?.sourceRules && !options.linkedSelector && targetDom.getAttribute('data-library-source') &&
+    targetDom.getAttribute('data-zone-selector')) {
+    return buildLibrarySoloSelector(targetDom, baseSelector, componentRoot, options.sourceRules)
+  }
 
   // 有联动变体情况下，生成带有nth-child的选择器，例如：.statItem:nth-child(2):hover .statValue:nth-child(1)
   if (options?.stateAncestor && options.linkedSelector) {
@@ -280,6 +293,96 @@ export const buildSoloSelector = (
   // 未标记区域沿用原 selector，保证第三方元素等既有场景不退化。
   const filteredSegments = options?.keepTopLevelFirstChild ? segments : omitTopLevelFirstChild(segments)
   return filteredSegments.length ? filteredSegments.join(' ') : baseTail
+}
+
+/** 单独编辑先绑定自身业务类，再按需补足共享 important 规则的权重，始终保留元素序号。 */
+function buildLibrarySoloSelector(
+  target: Element, baseSelector: string, componentRoot: Element | null | undefined,
+  sources: readonly ZoneSourceRule[]
+): string {
+  // 1. 找出选中元素自己的业务类（如 .sideMenuItem）；没有业务类时保留原定位方式。
+  const businessSelectors = collectSubjectClassSelectors(target)
+  const sourceSelector = getZoneClassSelector(target)
+  const businessSelector = businessSelectors.find(selector => selector === sourceSelector) || businessSelectors[0]
+  if (!businessSelector) return buildSoloSelector(target, baseSelector, componentRoot)
+  // 2. 用业务类和当前状态生成带祖先路径的单独地址，保留元素序号以区分相邻项。
+  const state = splitZoneSelectorState(baseSelector)
+  let selector = buildSoloSelector(target, businessSelector + (state.pseudo || ''), componentRoot, { keepTopLevelFirstChild: true })
+  // 唯一子节点也保留序号，让宿主始终按单独规则写入，不回退到公共 class。
+  if (isOnlyChild(target)) selector = appendNthChild(selector, getChildIndex(target))
+  // 3. 把源码类名换成 DOM 上实际的 CSS Modules 类名，只用于后续权重比较。
+  let runtimeSelector = selector
+  for (let element: Element | null = target; element; element = element.parentElement) {
+    runtimeSelector = getRuntimeSelector(element, runtimeSelector)
+  }
+  // 4. 收集当前状态下的 important 竞争规则，每条规则的权重、主体和祖先路径只算一次。
+  // 手写 nth-child 规则也会覆盖当前元素，不能仅凭序号把它排除。
+  const competitors = sources.flatMap(source => {
+    const parsed = splitZoneSelectorState(source.selectorPart)
+    if ((parsed.pseudo && parsed.pseudo !== state.pseudo) || !source.rule.style.cssText.includes('!important')) return []
+    return [{ source, specificity: calculateSafeSpecificity(source.selectorPart)!,
+      subject: parsed.subject,
+      ancestorPath: source.selectorPart.slice(0, selectorSubjectStart(source.selectorPart)),
+    }]
+  })
+  // 5. 比较当前地址与竞争规则的权重；已经足够时直接返回，不再补类或祖先。
+  const covers = () => {
+    const specificity = calculateSafeSpecificity(runtimeSelector)!
+    // 重新生成到已保存的完整地址时，不再与自身竞争，避免连续编辑把地址越加越长。
+    return competitors.every(candidate => candidate.source.sourceSelector === selector ||
+      compare(specificity, candidate.specificity) > 0)
+  }
+  if (covers()) return selector
+  // 6. 权重不够时，先补选中元素实际拥有的库类；源码中保留 global，避免被 module.less 局部化。
+  const businessClasses = businessSelectors.map(name => getRuntimeSelector(target, name).slice(1))
+  const libraryClasses = Array.from(new Set(competitors.flatMap(candidate =>
+    subjectClassNames(candidate.subject, target))))
+    .filter(name => target.classList.contains(name) && !businessClasses.includes(name) &&
+      !name.startsWith('css-') && !/^u_/.test(name))
+  const subject = splitZoneSelectorState(selector)
+  const runtimeSubject = splitZoneSelectorState(runtimeSelector)
+  selector = subject.matchSelector + libraryClasses.map(name => `:global(.${name})`).join('') + (subject.pseudo || '')
+  runtimeSelector = runtimeSubject.matchSelector + libraryClasses.map(name => `.${name}`).join('') + (runtimeSubject.pseudo || '')
+  // 7. 仍不够时向上补真实祖先；地址中已有的祖先只在原段补类，避免把同一祖先重复写成两层。
+  for (let ancestor = target.parentElement; !covers() && ancestor && ancestor !== componentRoot; ancestor = ancestor.parentElement) {
+    if (isOutsideSoloModule(ancestor, target)) break
+    const parentSelector = getZoneClassSelector(ancestor)
+    const parentRuntimeClass = parentSelector ? getRuntimeSelector(ancestor, parentSelector).slice(1) : ''
+    const parentClasses = Array.from(new Set(competitors.flatMap(candidate =>
+      subjectClassNames(candidate.ancestorPath, ancestor))))
+      .filter(name => ancestor.classList.contains(name) && !name.startsWith('css-') && !/^u_/.test(name) &&
+        name !== parentRuntimeClass)
+    if (!parentSelector && !parentClasses.length) continue
+    const path = runtimeSelector.slice(0, selectorSubjectStart(runtimeSelector))
+    const existing = subjectClassNames(path, ancestor)
+    const additions = parentClasses.filter(name => !existing.includes(name))
+    if (parentSelector && existing.includes(parentRuntimeClass)) {
+      const end = selectorSubjectStart(selector)
+      const prefix = selector.slice(0, end).replace(parentSelector,
+        parentSelector + additions.map(name => `:global(.${name})`).join(''))
+      selector = prefix + selector.slice(end)
+      const runtimeEnd = selectorSubjectStart(runtimeSelector)
+      const runtimePrefix = runtimeSelector.slice(0, runtimeEnd).replace(`.${parentRuntimeClass}`,
+        `.${parentRuntimeClass}` + additions.map(name => `.${name}`).join(''))
+      runtimeSelector = runtimePrefix + runtimeSelector.slice(runtimeEnd)
+      continue
+    }
+    let parentScope = parentSelector || ''
+    parentScope += additions.map(name => `:global(.${name})`).join('')
+    if (!parentScope) continue
+    if (!isOnlyChild(ancestor)) parentScope = appendNthChild(parentScope, getChildIndex(ancestor))
+    selector = `${parentScope} ${selector}`
+    const parentRuntime = getRuntimeSelector(ancestor, parentScope.replace(/:global\((\.[\w.-]+)\)/g, '$1'))
+    runtimeSelector = `${parentRuntime} ${runtimeSelector}`
+  }
+  // 8. 真实 class 和祖先仍不足以超过竞争规则时，最后补目标标签名，不重复 class 凑权重。
+  if (!covers()) {
+    const sourceStart = selectorSubjectStart(selector)
+    const runtimeStart = selectorSubjectStart(runtimeSelector)
+    selector = selector.slice(0, sourceStart) + target.localName + selector.slice(sourceStart)
+    runtimeSelector = runtimeSelector.slice(0, runtimeStart) + target.localName + runtimeSelector.slice(runtimeStart)
+  }
+  return selector
 }
 
 /**
@@ -335,13 +438,15 @@ export const getSavedSoloStyle = (
   root: Document | ShadowRoot = document,
   stateAncestor?: Element,
   linkedSelector?: string,
+  sourceRules?: readonly ZoneSourceRule[],
 ): SavedSoloStyle | null => {
   // 先生成同一份源码 selector，再把 class 映射成 CSS Modules 运行时 class 去找规则
-  const sourceSelector = buildSoloSelector(targetDom, baseSelector, componentRoot, { stateAncestor, linkedSelector })
+  const sourceSelector = buildSoloSelector(targetDom, baseSelector, componentRoot, { stateAncestor, linkedSelector, sourceRules })
   let runtimeSelector: string | null
-  if (stateAncestor && linkedSelector) {
+  if ((stateAncestor && linkedSelector) || (sourceRules && !linkedSelector && targetDom.getAttribute('data-library-source') &&
+    targetDom.getAttribute('data-zone-selector'))) {
     // 写入和恢复共用同一份定位，只将源码 class 映射为运行时 class。
-    runtimeSelector = sourceSelector
+    runtimeSelector = sourceSelector.replace(/:global\((\.[\w.-]+)\)/g, '$1')
     let current: Element | null = targetDom
     while (current) {
       runtimeSelector = getRuntimeSelector(current, runtimeSelector)

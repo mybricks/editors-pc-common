@@ -179,7 +179,7 @@ export function createStyleWriteTargetResolver(
     //这种情况会走这里  resolveWriteTarget('border', { selector: '.perspective' }) 
     if (typeof mode === 'object') {
       const source = tab.sourceRules.find(source => source.sourceSelector === mode.selector)
-      let runtimeSelector = source?.selectorPart || mode.selector
+      let runtimeSelector = source?.selectorPart || mode.selector.replace(/:global\((\.[\w.-]+)\)/g, '$1')
       if (!source) {
         // 例：首次写 .row:nth-child(2) .perspective 尚无 CSSOM 规则，沿 DOM 还原两段运行时类名。
         // 已存在的规则直接使用上面的 selectorPart，保留原作用域，不重新拼接或缩短选择器。
