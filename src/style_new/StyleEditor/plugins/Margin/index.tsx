@@ -18,7 +18,7 @@ import {
   withApplyVariableOption,
   APPLY_VARIABLE_ACTION
 } from '../../components'
-import { useDragNumber, useLengthVarBinding, useBoxSpacingEditor } from '../../hooks'
+import { useLengthVarBinding, useBoxSpacingEditor } from '../../hooks'
 
 import type { ChangeEvent, PanelBaseProps } from '../../type'
 import type { LengthVarBinding } from '../../hooks/useLengthVarBinding'
@@ -127,11 +127,9 @@ export function Margin ({value, onChange: fallbackOnChange, config, showTitle, c
   const {
     spacingValue: marginValue, toggle, setToggle, forceRenderKey,
     previewValues, computedPreviews, unifiedComputedPreview,
-    handleChange, handleUnifiedChange, handleExpand, handleSwitchToUnified, refresh,
+    handleChange, handleUnifiedChange, getDragProps, handleExpand, handleSwitchToUnified, refresh,
     canResetSide, unifiedCanClear, canReset,
   } = useBoxSpacingEditor({ property: 'margin', value, onChange: fallbackOnChange })
-  // 例如 margin-left 从 3px 拖到 43px，聚焦时不更新图标状态，避免重绘把 43 覆盖成旧值。
-  const getDragProps = useDragNumber({ continuous: true, min: -Infinity })
   const cfg = useMemo(() => ({ ...DEFAULT_CONFIG, ...(config ?? {}) }), [config]);
 
   // 统一模式与四边各自持有绑定态：统一模式绑一个变量即写四边同值（对齐 Figma）
@@ -198,7 +196,7 @@ export function Margin ({value, onChange: fallbackOnChange, config, showTitle, c
                 ref={unifiedVar.anchorRef}
                 {...(unifiedVar.varRef
                   ? unifiedVar.dragProps(lang.dragMarginUnifiedUnbind)
-                  : getDragProps(marginValue.marginTop, lang.dragMarginUnified))}
+                  : getDragProps(lang.dragMarginUnified))}
               >
                 <PaddingAllOutlined />
               </div>
@@ -250,7 +248,7 @@ export function Margin ({value, onChange: fallbackOnChange, config, showTitle, c
                     ref={leftVar.anchorRef}
                     {...(leftVar.varRef
                       ? leftVar.dragProps(lang.dragMarginLeftUnbind)
-                      : getDragProps(marginValue.marginLeft, lang.dragMarginLeft))}
+                      : getDragProps(lang.dragMarginLeft, 'marginLeft'))}
                   >
                     <MarginLeftOutlined/>
                   </div>
@@ -288,7 +286,7 @@ export function Margin ({value, onChange: fallbackOnChange, config, showTitle, c
                     ref={topVar.anchorRef}
                     {...(topVar.varRef
                       ? topVar.dragProps(lang.dragMarginTopUnbind)
-                      : getDragProps(marginValue.marginTop, lang.dragMarginTop))}
+                      : getDragProps(lang.dragMarginTop, 'marginTop'))}
                   >
                     <MarginTopOutlined/>
                   </div>
@@ -328,7 +326,7 @@ export function Margin ({value, onChange: fallbackOnChange, config, showTitle, c
                     ref={rightVar.anchorRef}
                     {...(rightVar.varRef
                       ? rightVar.dragProps(lang.dragMarginRightUnbind)
-                      : getDragProps(marginValue.marginRight, lang.dragMarginRight))}
+                      : getDragProps(lang.dragMarginRight, 'marginRight'))}
                   >
                     <MarginRightOutlined/>
                   </div>
@@ -366,7 +364,7 @@ export function Margin ({value, onChange: fallbackOnChange, config, showTitle, c
                     ref={bottomVar.anchorRef}
                     {...(bottomVar.varRef
                       ? bottomVar.dragProps(lang.dragMarginBottomUnbind)
-                      : getDragProps(marginValue.marginBottom, lang.dragMarginBottom))}
+                      : getDragProps(lang.dragMarginBottom, 'marginBottom'))}
                   >
                     <MarginBottomOutlined/>
                   </div>
