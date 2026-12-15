@@ -129,13 +129,7 @@ export function Margin ({value, onChange: fallbackOnChange, config, showTitle, c
     previewValues, computedPreviews, unifiedComputedPreview,
     handleChange, handleUnifiedChange, getDragProps, handleExpand, handleSwitchToUnified, refresh,
     canResetSide, unifiedCanClear, canReset,
-  } = useBoxSpacingEditor({
-    property: 'margin',
-    value,
-    onChange: fallbackOnChange,
-    // 例如从 4px 向左拖 12px，外边距可到 -8px，内边距沿用最小值 0。
-    min: -Infinity
-  })
+  } = useBoxSpacingEditor({ property: 'margin', value, onChange: fallbackOnChange })
   const cfg = useMemo(() => ({ ...DEFAULT_CONFIG, ...(config ?? {}) }), [config]);
 
   // 统一模式与四边各自持有绑定态：统一模式绑一个变量即写四边同值（对齐 Figma）

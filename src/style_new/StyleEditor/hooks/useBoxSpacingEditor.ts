@@ -12,16 +12,10 @@ type Options = {
   property: BoxSpacingProperty
   value: CSSProperties
   onChange: ChangeEvent
-  min?: number
 }
 
 /** Margin/Padding 共用回显、拖动、单边重置、整组清空和统一配置。 */
-export function useBoxSpacingEditor({
-  property,
-  value,
-  onChange: fallbackOnChange,
-  min
-}: Options) {
+export function useBoxSpacingEditor({ property, value, onChange: fallbackOnChange }: Options) {
   const context = useStyleEditorContext()
   const effectiveValue = useEffectiveStyleValue()
   const onChange = useStyleChange(fallbackOnChange)
@@ -171,14 +165,15 @@ export function useBoxSpacingEditor({
       if (key) handleChange({ [key]: next })
       else handleUnifiedChange(next)
     },
-    { min }
+    // 例如从 4px 向左拖 12px，外边距可到 -8px，内边距停在 0px。
+    { min: property === 'margin' ? -Infinity : 0 }
   )
 
   // 例如组件库预览的 padding-bottom: 2px 右拖 12px，直接提交 14px，避免失焦被视为只查看预览。
   // 各图标传入自己的单位，3% 右拖 4px 得到 7%，无配置时从输入框显示的数字开始按 px 拖动。
   const getDragProps = (tip: string, key?: string) => {
     const value = spacingValue[key ?? keys[0]]
-    const length = typeof value === 'string' && /(?:px|%)$/.test(value) ? value : undefined
+    const length = /(?:px|%)$/.test(value) ? value : undefined
     return {
       ...getLengthDragProps(length, tip),
       onMouseDownCapture() {
