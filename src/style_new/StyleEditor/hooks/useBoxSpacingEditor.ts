@@ -174,11 +174,15 @@ export function useBoxSpacingEditor({ property, value, onChange: fallbackOnChang
   const getDragProps = (tip: string, key?: string) => {
     const value = spacingValue[key ?? keys[0]]
     const length = /(?:px|%)$/.test(value) ? value : undefined
+    const { onMouseDown, ...rest } = getLengthDragProps(length, tip)
     return {
-      ...getLengthDragProps(length, tip),
-      onMouseDownCapture() {
+      ...rest,
+      onMouseDownCapture: (e: React.MouseEvent) => {
+        // padding: 4px 4px 4px 3px，左侧输入 4 后失焦会合并四边。先在图标消失前记住左侧和起点 4，
+        // 再在捕获阶段让输入框失焦，避免右拖 4px 立即松手时，迟交的 4px 把 8px 覆盖掉。
         dragKey.current = key
-        // 上边输入 50 后直接拖左边，先让上边失焦提交 50px，避免拖动时丢掉这次输入。
+        onMouseDown(e)
+        // 上边输入 50 后直接拖左边，也要在鼠标移动前提交上边的 50px。
         if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
       }
     }
