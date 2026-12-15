@@ -15,7 +15,7 @@ import {
   withApplyVariableOption,
   APPLY_VARIABLE_ACTION
 } from '../../components'
-import {useDragNumber, useLengthVarBinding, useBoxSpacingEditor} from '../../hooks'
+import {useLengthVarBinding, useBoxSpacingEditor} from '../../hooks'
 
 import type {ChangeEvent, PanelBaseProps} from '../../type'
 
@@ -52,11 +52,9 @@ export function Padding({value, onChange: fallbackOnChange, config, showTitle, c
   const {
     spacingValue: paddingValue, toggle, setToggle, forceRenderKey,
     previewValues, computedPreviews, unifiedComputedPreview,
-    handleChange, handleUnifiedChange, handleExpand, handleSwitchToUnified, refresh,
+    handleChange, handleUnifiedChange, getDragProps, handleExpand, handleSwitchToUnified, refresh,
     canResetSide, unifiedCanClear, canReset,
   } = useBoxSpacingEditor({ property: 'padding', value, onChange: fallbackOnChange })
-  // 例如 padding-left 从 3px 拖到 43px，聚焦时不更新图标状态，避免重绘把 43 覆盖成旧值。
-  const getDragProps = useDragNumber({ continuous: true })
 
   // 统一模式与四边各自持有绑定态：统一模式绑一个变量即写四边同值（对齐 Figma）
   const unifiedVar = useLengthVarBinding({
@@ -122,7 +120,7 @@ export function Padding({value, onChange: fallbackOnChange, config, showTitle, c
                 ref={unifiedVar.anchorRef}
                 {...(unifiedVar.varRef
                   ? unifiedVar.dragProps(lang.dragPaddingUnifiedUnbind)
-                  : getDragProps(paddingValue.paddingTop, lang.dragPaddingUnified))}
+                  : getDragProps(lang.dragPaddingUnified))}
               >
                 <PaddingAllOutlined/>
               </div>
@@ -174,7 +172,7 @@ export function Padding({value, onChange: fallbackOnChange, config, showTitle, c
                     ref={leftVar.anchorRef}
                     {...(leftVar.varRef
                       ? leftVar.dragProps(lang.dragPaddingLeftUnbind)
-                      : getDragProps(paddingValue.paddingLeft, lang.dragPaddingLeft))}
+                      : getDragProps(lang.dragPaddingLeft, 'paddingLeft'))}
                   >
                     <PaddingLeftOutlined/>
                   </div>
@@ -212,7 +210,7 @@ export function Padding({value, onChange: fallbackOnChange, config, showTitle, c
                     ref={topVar.anchorRef}
                     {...(topVar.varRef
                       ? topVar.dragProps(lang.dragPaddingTopUnbind)
-                      : getDragProps(paddingValue.paddingTop, lang.dragPaddingTop))}
+                      : getDragProps(lang.dragPaddingTop, 'paddingTop'))}
                   >
                     <PaddingTopOutlined/>
                   </div>
@@ -252,7 +250,7 @@ export function Padding({value, onChange: fallbackOnChange, config, showTitle, c
                     ref={rightVar.anchorRef}
                     {...(rightVar.varRef
                       ? rightVar.dragProps(lang.dragPaddingRightUnbind)
-                      : getDragProps(paddingValue.paddingRight, lang.dragPaddingRight))}
+                      : getDragProps(lang.dragPaddingRight, 'paddingRight'))}
                   >
                     <PaddingRightOutlined/>
                   </div>
@@ -290,7 +288,7 @@ export function Padding({value, onChange: fallbackOnChange, config, showTitle, c
                     ref={bottomVar.anchorRef}
                     {...(bottomVar.varRef
                       ? bottomVar.dragProps(lang.dragPaddingBottomUnbind)
-                      : getDragProps(paddingValue.paddingBottom, lang.dragPaddingBottom))}
+                      : getDragProps(lang.dragPaddingBottom, 'paddingBottom'))}
                   >
                     <PaddingBottomOutlined/>
                   </div>

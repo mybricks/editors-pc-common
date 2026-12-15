@@ -6,15 +6,22 @@ import {
   BOX_SPACING_KEYS, createSpacingWritePlans, getUnifiedSpacingValue, normalizeBoxSpacingChange, readBoxSpacingValue,
 } from '../../core/box-spacing'
 import type { BoxSpacingProperty } from '../../core/box-spacing'
+import { useLengthInputDrag } from './useLengthInputDrag'
 
 type Options = {
   property: BoxSpacingProperty
   value: CSSProperties
   onChange: ChangeEvent
+  min?: number
 }
 
-/** Margin/Padding 共用回显、单边重置、整组清空和统一配置。 */
-export function useBoxSpacingEditor({ property, value, onChange: fallbackOnChange }: Options) {
+/** Margin/Padding 共用回显、拖动、单边重置、整组清空和统一配置。 */
+export function useBoxSpacingEditor({
+  property,
+  value,
+  onChange: fallbackOnChange,
+  min
+}: Options) {
   const context = useStyleEditorContext()
   const effectiveValue = useEffectiveStyleValue()
   const onChange = useStyleChange(fallbackOnChange)
@@ -154,6 +161,34 @@ export function useBoxSpacingEditor({ property, value, onChange: fallbackOnChang
     return commit(Object.fromEntries(keys.map(key => [key, next])), true)
   }, [commit, keys, refresh])
 
+  // 例如 padding: 4px 4px 4px 3px，拖左侧经过 4px 时面板会合并。按下时记住方向，
+  // 继续拖到 7px 仍只提交 paddingLeft。只有从统一图标开始拖动才同时修改四边。
+  const dragKey = useRef<string>()
+  const getLengthDragProps = useLengthInputDrag(
+    undefined,
+    next => {
+      const key = dragKey.current
+      if (key) handleChange({ [key]: next })
+      else handleUnifiedChange(next)
+    },
+    { min }
+  )
+
+  // 例如组件库预览的 padding-bottom: 2px 右拖 12px，直接提交 14px，避免失焦被视为只查看预览。
+  // 各图标传入自己的单位，3% 右拖 4px 得到 7%，无配置时从输入框显示的数字开始按 px 拖动。
+  const getDragProps = (tip: string, key?: string) => {
+    const value = spacingValue[key ?? keys[0]]
+    const length = typeof value === 'string' && /(?:px|%)$/.test(value) ? value : undefined
+    return {
+      ...getLengthDragProps(length, tip),
+      onMouseDownCapture() {
+        dragKey.current = key
+        // 上边输入 50 后直接拖左边，先让上边失焦提交 50px，避免拖动时丢掉这次输入。
+        if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+      }
+    }
+  }
+
   const handleExpand = useCallback(() => {
     if (!hasConfiguredSide) {
       const next = Object.fromEntries(keys.map(key => [key, '0px']))
@@ -199,7 +234,7 @@ export function useBoxSpacingEditor({ property, value, onChange: fallbackOnChang
   const unifiedCanClear = !!groupClear.clear || (!groupClear.disabledReason && keys.some(key => spacingValue[key] != null))
   return {
     spacingValue, toggle, setToggle, previewValues, computedPreviews, unifiedComputedPreview, forceRenderKey,
-    handleChange, handleUnifiedChange, handleExpand, handleSwitchToUnified, refresh,
+    handleChange, handleUnifiedChange, getDragProps, handleExpand, handleSwitchToUnified, refresh,
     canResetSide, unifiedCanClear, canReset: unifiedCanClear,
   }
 }
