@@ -3,6 +3,7 @@ import { compare } from 'specificity'
 
 import { getDocument } from './dom'
 import { calculateSafeSpecificity } from './selector-utils'
+import { STYLE_SHORTHANDS } from './style-shorthand-groups'
 
 export type CascadeMode = 'default' | 'hover'
 
@@ -18,12 +19,18 @@ const BOX_MODEL_LONGHAND_RE = /^(padding|margin)-(top|right|bottom|left)$/
 
 /**
  * CSSStyleDeclaration 在不同浏览器/测试环境中对 shorthand 的展开不完全一致。
- * 例如 `padding: 0 16px !important` 有时能通过 padding-left 读到，有时只能读到
- * padding 本身。级联判断不能漏掉 shorthand，否则 inline 的普通声明会被误认为胜出。
+ * 例如 `padding: 0 16px !important` 或 `border-radius: var(--radius-2, 4px)`，有时只能读到
+ * 简写本身。级联判断不能漏掉 shorthand，否则实际提供样式的规则会被误认为不存在。
  */
 function getBoxModelShorthand(hyphen: string): string | null {
   const match = hyphen.match(BOX_MODEL_LONGHAND_RE)
   return match ? match[1] : null
+}
+
+function getShorthandFallback(hyphen: string): string | null {
+  const boxModel = getBoxModelShorthand(hyphen)
+  if (boxModel) return boxModel
+  return STYLE_SHORTHANDS['border-radius'].includes(hyphen) ? 'border-radius' : null
 }
 
 function extractPropValue(rule: CSSStyleRule, hyphen: string): string {
@@ -33,7 +40,7 @@ function extractPropValue(rule: CSSStyleRule, hyphen: string): string {
     propVal = (rule.style as any)[hyphenToCamel(hyphen)] || ''
   }
   if (!propVal) {
-    const shorthand = getBoxModelShorthand(hyphen)
+    const shorthand = getShorthandFallback(hyphen)
     if (shorthand) {
       propVal = rule.style.getPropertyValue(shorthand) || (rule.style as any)[shorthand] || ''
     }
@@ -69,7 +76,7 @@ function extractPropValue(rule: CSSStyleRule, hyphen: string): string {
 
 function getPropPriority(style: CSSStyleDeclaration, hyphen: string): string {
   const directPriority = style.getPropertyPriority(hyphen)
-  const shorthand = getBoxModelShorthand(hyphen)
+  const shorthand = getShorthandFallback(hyphen)
   const shorthandPriority = shorthand ? style.getPropertyPriority(shorthand) : ''
 
   // shorthand 的 !important 会同时作用于四个 longhand；即使 CSSOM 同时暴露了
