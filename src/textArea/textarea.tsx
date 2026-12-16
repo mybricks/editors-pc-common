@@ -35,7 +35,7 @@ export default function ({editConfig}: EditorProps): JSX.Element {
     }
     return val
   })
-  const changedRef = useRef<HTMLTextAreaElement>()
+  const initialInlineText = useRef<string>()
 
   const localeEnable = !!locales && !!locale
 
@@ -62,8 +62,22 @@ export default function ({editConfig}: EditorProps): JSX.Element {
   }, [])
 
   const updateVal = useCallback((evt: React.ChangeEvent<HTMLTextAreaElement>) => {
-    value.set(evt.target.value)
-    changedRef.current = void 0
+    const text = evt.target.value
+    if (vCenter && typeof val === 'string') {
+      // <p>甲<br/>乙</p> 回显为「甲\n乙」。没改或改回原文时，回传引擎原值「甲乙」以退出编辑，不记变更。
+      if (text === initialInlineText.current) {
+        value.set(val)
+        return
+      }
+
+      // 删光换行后「甲乙」恰好等于引擎原值。仅画布文案用 String 对象通过 !== 比较，
+      // 组件库 updateText 会用 String(content) 还原成普通字符串，写入 <p>甲乙</p>。
+      if (text === val && initialInlineText.current?.includes('\n') && dom?.dataset.zoneTextEditable) {
+        value.set(new String(text))
+        return
+      }
+    }
+    value.set(text)
   }, [])
 
   const openLocale = useCallback(() => {
@@ -114,7 +128,10 @@ export default function ({editConfig}: EditorProps): JSX.Element {
 
   const handleTextareaRef = useCallback((el: HTMLTextAreaElement | null) => {
     if (el) {
-      changedRef.current = el;
+      // 浏览器会把「甲\r\n乙」显示为「甲\n乙」，以输入框实际初值判断失焦时是否改过。
+      if (vCenter) {
+        initialInlineText.current = el.value
+      }
 
       if (focusNow) {
         el.focus();
