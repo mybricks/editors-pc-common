@@ -36,6 +36,7 @@ export default function ({editConfig}: EditorProps): JSX.Element {
     return val
   })
   const changedRef = useRef<HTMLTextAreaElement>()
+  const hasKeyDown = useRef(false)
 
   const localeEnable = !!locales && !!locale
 
@@ -62,7 +63,8 @@ export default function ({editConfig}: EditorProps): JSX.Element {
   }, [])
 
   const updateVal = useCallback((evt: React.ChangeEvent<HTMLTextAreaElement>) => {
-    value.set(evt.target.value)
+    // <p>甲<br/>乙</p> 回显为「甲\n乙」，没按键时用引擎原值「甲乙」调用 set，关闭编辑框且不记变更。
+    value.set(vCenter && typeof val === 'string' && !hasKeyDown.current ? val : evt.target.value)
     changedRef.current = void 0
   }, [])
 
@@ -159,6 +161,10 @@ export default function ({editConfig}: EditorProps): JSX.Element {
             }
           }}
           onDoubleClick={stopPropagation}
+          onKeyDown={() => {
+            // 例如输入 x 后松键，失焦时仍按输入框的值提交。
+            hasKeyDown.current = true
+          }}
           onChange={(evt) => {
             setCurText(evt.target.value);
           }}
