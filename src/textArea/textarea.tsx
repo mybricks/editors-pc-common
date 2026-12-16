@@ -35,7 +35,7 @@ export default function ({editConfig}: EditorProps): JSX.Element {
     }
     return val
   })
-  const initialInlineText = useRef<string>()
+  const changedRef = useRef<HTMLTextAreaElement>()
   const hasKeyDown = useRef(false)
 
   const localeEnable = !!locales && !!locale
@@ -63,17 +63,9 @@ export default function ({editConfig}: EditorProps): JSX.Element {
   }, [])
 
   const updateVal = useCallback((evt: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const text = evt.target.value
-    if (vCenter && typeof val === 'string') {
-      // 双击 <p>甲<br/>乙</p> 时，引擎去掉换行得到「甲乙」，输入框却会恢复成「甲\n乙」。
-      // 直接提交回显值会误记一次修改。方向键、Tab 也会触发 keydown，所以还要和输入框初值比较。
-      // 引擎依赖 set 关闭编辑框，没按键或改回原文时仍需回传「甲乙」，才能退出且不记变更。
-      if (!hasKeyDown.current || text === initialInlineText.current) {
-        value.set(val)
-        return
-      }
-    }
-    value.set(text)
+    // <p>甲<br/>乙</p> 回显为「甲\n乙」，没按键时用引擎原值「甲乙」调用 set，关闭编辑框且不记变更。
+    value.set(vCenter && typeof val === 'string' && !hasKeyDown.current ? val : evt.target.value)
+    changedRef.current = void 0
   }, [])
 
   const openLocale = useCallback(() => {
@@ -124,10 +116,7 @@ export default function ({editConfig}: EditorProps): JSX.Element {
 
   const handleTextareaRef = useCallback((el: HTMLTextAreaElement | null) => {
     if (el) {
-      // 浏览器会把「甲\r\n乙」显示为「甲\n乙」，以输入框实际初值判断失焦时是否改过。
-      if (vCenter) {
-        initialInlineText.current = el.value
-      }
+      changedRef.current = el;
 
       if (focusNow) {
         el.focus();
@@ -173,7 +162,7 @@ export default function ({editConfig}: EditorProps): JSX.Element {
           }}
           onDoubleClick={stopPropagation}
           onKeyDown={() => {
-            // 画布只在本次编辑按过键后才允许写入新值。输入 x 后松键再点空白处，失焦时仍需保留这个标记。
+            // 例如输入 x 后松键，失焦时仍按输入框的值提交。
             hasKeyDown.current = true
           }}
           onChange={(evt) => {
