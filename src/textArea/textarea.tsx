@@ -36,6 +36,7 @@ export default function ({editConfig}: EditorProps): JSX.Element {
     return val
   })
   const initialInlineText = useRef<string>()
+  const hasKeyDown = useRef(false)
 
   const localeEnable = !!locales && !!locale
 
@@ -64,16 +65,11 @@ export default function ({editConfig}: EditorProps): JSX.Element {
   const updateVal = useCallback((evt: React.ChangeEvent<HTMLTextAreaElement>) => {
     const text = evt.target.value
     if (vCenter && typeof val === 'string') {
-      // <p>甲<br/>乙</p> 回显为「甲\n乙」。没改或改回原文时，回传引擎原值「甲乙」以退出编辑，不记变更。
-      if (text === initialInlineText.current) {
+      // 双击 <p>甲<br/>乙</p> 时，引擎去掉换行得到「甲乙」，输入框却会恢复成「甲\n乙」。
+      // 直接提交回显值会误记一次修改。方向键、Tab 也会触发 keydown，所以还要和输入框初值比较。
+      // 引擎依赖 set 关闭编辑框，没按键或改回原文时仍需回传「甲乙」，才能退出且不记变更。
+      if (!hasKeyDown.current || text === initialInlineText.current) {
         value.set(val)
-        return
-      }
-
-      // 删光换行后「甲乙」恰好等于引擎原值。仅画布文案用 String 对象通过 !== 比较，
-      // 组件库 updateText 会用 String(content) 还原成普通字符串，写入 <p>甲乙</p>。
-      if (text === val && initialInlineText.current?.includes('\n') && dom?.dataset.zoneTextEditable) {
-        value.set(new String(text))
         return
       }
     }
@@ -176,6 +172,10 @@ export default function ({editConfig}: EditorProps): JSX.Element {
             }
           }}
           onDoubleClick={stopPropagation}
+          onKeyDown={() => {
+            // 画布只在本次编辑按过键后才允许写入新值。输入 x 后松键再点空白处，失焦时仍需保留这个标记。
+            hasKeyDown.current = true
+          }}
           onChange={(evt) => {
             setCurText(evt.target.value);
           }}
