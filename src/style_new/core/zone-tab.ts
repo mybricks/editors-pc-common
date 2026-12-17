@@ -327,9 +327,10 @@ export function buildZoneEffectiveStyle(
         }
       }
     }
-    // 边框分项读不到时，从属性索引取简写拆出的原值；
-    // 1. 只查询四边的宽度、线型和颜色，其他属性不走补值分支。
-    const resolvedBorder = /^border-(?:top|right|bottom|left)-(?:width|style|color)$/.test(cssProperty)
+    // 边框分项和圆角读不到时，从属性索引取简写拆出的原值和来源。
+    // 例如 border-radius: var(--radius-large) 的四角声明为空，不能把它们标成计算值，
+    // 否则单独编辑会只显示变量字符串，并隐藏清除按钮。
+    const resolvedBorder = /^border-(?:(?:top|right|bottom|left)-(?:width|style|color)|(?:top|bottom)-(?:left|right)-radius)$/.test(cssProperty)
       ? resolution.get(styleKey).winner
       : null
     let borderWinner: typeof resolvedBorder = null
