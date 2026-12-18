@@ -34,6 +34,12 @@ export type ZoneSourceRule = {
 export type EffectiveStyleValue = {
   value?: unknown
   computedValue?: string
+  /**
+   * 浏览器标准化后的常规态 CSS 声明值，保留了 currentColor、var() 等声明语义。
+   * 例如 .btn { color: red; border: 1px solid currentColor; } 的边框显示为红色，
+   * borderTopColor.defaultDeclaration 仍为 "currentcolor"，表示边框色会随文字色变化。
+   */
+  defaultDeclaration?: string
   type: 'inline' | 'stylesheet' | 'computed'
   sourceSelector?: string
   selectorPart?: string
@@ -297,8 +303,12 @@ export function buildZoneEffectiveStyle(
         computedValue = inheritedColor
       }
     }
+    // 后面组装属性结果时还要用这条声明。没有命中常规规则时保持 undefined，避免把计算色当成声明。
+    let defaultWinnerValue: string | undefined
     if (!skipComputedValue && cascadeResolver && !inlineValue) {
       const defaultWinner = cascadeResolver(cssProperty, 'default')
+      // 例如 .btn 只写了 border-color: currentColor，没有 :hover 规则也要记下 currentColor。
+      defaultWinnerValue = defaultWinner?.value
       const hoverWinner = cascadeResolver(cssProperty, 'hover')
       if (hoverWinner) {
         // 点击元素时 getComputedStyle 可能仍混入 :hover；默认态只使用常规级联结果。
@@ -306,7 +316,6 @@ export function buildZoneEffectiveStyle(
           hasEffectiveValue = false
           if (cssProperty !== 'color') computedValue = undefined
         } else {
-          const defaultWinnerValue = defaultWinner?.value
           // 默认规则含 CSS 变量时，规则原文可能是 `rgb(var(--primary-default))`。
           // 浏览器已经算出具体颜色就保留该结果，避免 hover 防污染逻辑把它覆盖回原文。
           if (defaultWinnerValue?.includes('var(')) {
@@ -351,6 +360,8 @@ export function buildZoneEffectiveStyle(
     } : {
       ...(hasEffectiveValue ? { value: effectiveValue } : {}),
       computedValue,
+      // 把这次级联已查到的声明一起传给面板，避免面板重扫样式表，也保留原有的 value 和 computedValue。
+      defaultDeclaration: defaultWinnerValue,
       type: source ? (inlineWins ? 'inline' : 'stylesheet') : (inlineValue ? 'inline' : 'computed'),
       sourceSelector: inlineWins ? undefined : source?.sourceSelector,
       selectorPart: inlineWins ? 'inline' : source?.selectorPart,

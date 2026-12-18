@@ -1,6 +1,8 @@
 import React, { useMemo, useState, useCallback, useRef, useEffect, useLayoutEffect, CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import ColorUtil from "color";
+// 复用颜色解析器识别固定色。它能解析 #434343 和 rgb(67, 67, 67)，遇到 currentColor 会返回 null。
+import colorString from "color-string";
 import {
   useEffectiveStyleValue,
   useStyleChange,
@@ -842,8 +844,15 @@ export function Border({ value, onChange: fallbackOnChange, config, showTitle, c
     ) {
       return undefined;
     }
+    // 按当前边取声明，例如只有 border-left-color 跟随文字时，其他三边仍可各自使用固定色。
+    const item = effectiveStyle?.[colorKey];
+    // 只对 computed 来源检查原声明，避免覆盖显式配置。缺少声明时传空串，解析器不会误判为固定色。
+    const normalColor = item?.type === 'computed' && colorString.get(item.defaultDeclaration ?? '')
+      ? item.value  // border: 1px solid #d9d9d9 切回常规时直接显示灰色，避免读到激活态残留的深色。
+      : undefined;  // border-color: currentColor 或省略颜色时，沿用实时预览，文字变红后边框色块也变红。
     const color = resolveCssVarColor(
-      borderValue[colorKey] || getPreviewValue(colorKey) || "",
+      // 用户刚选的红色优先。没有编辑值时先取常规固定色，取不到才读预览，仍无颜色时保留原来的空串。
+      borderValue[colorKey] || normalColor || getPreviewValue(colorKey) || "",
       targetDom
     );
     // 透明色不作为预览值 
