@@ -5,7 +5,7 @@ import { calculateSafeSpecificity } from './selector-utils'
 import { getRuntimeSelector } from './build-solo-selector'
 import { cssPropertyName, getStyleResolution, resolveEffectiveStyleSource } from './style-property'
 import type { StyleResolution } from './style-property'
-import { resolveZoneFallbackSelector, splitZoneSelectorState, subjectClassNames } from './zone-tab'
+import { resolveZoneFallbackSelector, selectorSubjectStart, splitZoneSelectorState, subjectClassNames } from './zone-tab'
 import { STYLE_SHORTHANDS } from './style-shorthand-groups'
 import { BORDER_KEYS, BORDER_DETAIL_KEYS } from './shorthand-normalizer'
 import type { ZoneSourceRule, ZoneTab } from './zone-tab'
@@ -160,6 +160,15 @@ function resolveDefaultWriteTarget(tab: ZoneTab, target: HTMLElement | null, sou
   }
 }
 
+// 常规态选中 .ant-select-selector 时返回所属的 Select，:hover 和业务插槽沿用原选址。
+function getEditableLibraryOwner(target: HTMLElement | null, tab: ZoneTab) {
+  const owner = target?.closest?.('[data-zone-selector]')
+  if (target && owner !== target && owner?.getAttribute('data-library-source')) {
+    const canWriteClass = target.classList.length && !target.hasAttribute('data-drag-insert')
+    if (canWriteClass && !tab.linkedSelector && !tab.pseudo) return owner
+  }
+}
+
 /**
  * 写入执行器在提交时创建解析器，同一批属性的默认目标惰性计算一次；winner 每次实时读取，
  * 因此 record() 后的连续编辑和清空无需等待 CSSOM 重编译。
@@ -247,8 +256,46 @@ export function createStyleWriteTargetResolver(
     }
     return getDefaultTarget()
   }
+
+  // <Select className={styles.filterSelect} /> 内的 .ant-select-selector 只选 .filterSelect 下的规则，
+  // 跳过全页共享的 .ant-select .ant-select-selector，避免改到其他 Select。
+  const collectLibraryChildCandidates = (owner: Element) => {
+    const pathClasses = new Set(owner.getAttribute('data-zone-selector')!.match(/\.[\w-]+/g))
+    const ownerClasses = collectSubjectClassSelectors(owner).filter(name => pathClasses.has(name))
+    // 同时有 .filterSelect 和 .compact 时沿用原选址，避免改到其他复用 .compact 的组件。
+    if (ownerClasses.length !== 1) return []
+
+    const ownerClass = ownerClasses[0].slice(1)
+    const candidates: StyleWriteCandidate[] = []
+    for (const source of tab.sourceRules) {
+      const { sourceSelector: selector, selectorPart: runtimeSelector, sourceOrder } = source
+      if (source.target !== target || source.isRuntimeStyle || !selector) continue
+      const ancestors = selector.slice(0, selectorSubjectStart(selector))
+      const ancestorClasses = subjectClassNames(ancestors, owner)
+      if (!ancestorClasses.includes(ownerClass)) continue
+      // .filterSelect.ant-select-focused 只在聚焦时匹配，常规 padding 写进去会在失焦后消失。
+      if (ancestorClasses.some(name => name.endsWith('-focused'))) continue
+      const specificity = calculateSafeSpecificity(runtimeSelector)
+      if (specificity) candidates.push({ selector, runtimeSelector, specificity, sourceOrder })
+    }
+    return candidates.sort(compareWriteCandidates)
+  }
+
   return (key: string, mode?: 'current-rule' | { selector: string }): StyleWriteTarget => {
     const destination = resolveOriginal(key, mode)
+    // 统一已有 padding 为 11px 或单改上边时选局部规则，首次添加未声明的属性仍用原地址。
+    const owner = getEditableLibraryOwner(target, tab)
+    const useDefaultRule = mode === 'current-rule' || destination.source === 'host-fallback'
+    if (owner && useDefaultRule && resolution.get(key).winner?.currentState) {
+      const candidates = collectLibraryChildCandidates(owner)
+      if (candidates.length) {
+        return {
+          selector: candidates[0].selector, source: 'computed-highest-selector', candidates,
+          reason: 'specificity-then-source-order',
+        }
+      }
+    }
+
     // 第三方组件有源码标记，且原选址落到 class 规则时，才检查是否需要补足权重。
     // 显式指定地址、祖先状态联动、inline 和宿主兜底不进入这里，保留原选址结果。
     if (typeof mode !== 'object' && !tab.linkedSelector && target &&
