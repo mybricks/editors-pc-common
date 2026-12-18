@@ -34,7 +34,11 @@ export type ZoneSourceRule = {
 export type EffectiveStyleValue = {
   value?: unknown
   computedValue?: string
-  /** 文字为 #434343 时，边框写 currentColor 或 #434343 都会算出同一灰色。保留常规声明值才能区分两者。 */
+  /**
+   * 浏览器标准化后的常规态 CSS 声明值，保留了 currentColor、var() 等声明语义。
+   * 例如 .btn { color: red; border: 1px solid currentColor; } 的边框显示为红色，
+   * borderTopColor.defaultDeclaration 仍为 "currentcolor"，表示边框色会随文字色变化。
+   */
   defaultDeclaration?: string
   type: 'inline' | 'stylesheet' | 'computed'
   sourceSelector?: string
