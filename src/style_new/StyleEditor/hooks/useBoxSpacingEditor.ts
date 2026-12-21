@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useEffectiveStyleValue, useStyleChange, useStyleClear, useStyleEditorContext } from '../context'
 import type { ChangeEvent, StyleChangeItem } from '../type'
+import { allEqual as allValuesEqual } from '../utils'
 import {
   BOX_SPACING_KEYS, createSpacingWritePlans, getUnifiedSpacingValue, normalizeBoxSpacingChange, readBoxSpacingValue,
 } from '../../core/box-spacing'
@@ -204,8 +205,10 @@ export function useBoxSpacingEditor({ property, value, onChange: fallbackOnChang
       : keys.map(key => valueRef.current[key])
     const firstValue = configured.find(next => next != null && String(next).trim() !== '' &&
       !/^(initial|inherit|revert|revert-layer)$/i.test(String(next).trim()))
-    // unset 是显式配置，参与内联统一取值；没有声明时只切换 UI。
-    if (firstValue == null) {
+    // 例如 padding: 6% 拆开再合并只收起输入框，避免把 6% 写成固定像素。
+    // 只有 padding-left: 6px 时仍需统一四边，内联的 unset 也算显式配置。
+    const alreadyUnified = configured.length === keys.length && allValuesEqual(configured)
+    if (firstValue == null || alreadyUnified) {
       setToggle(true)
       return
     }

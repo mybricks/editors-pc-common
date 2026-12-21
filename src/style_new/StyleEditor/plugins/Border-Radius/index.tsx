@@ -276,7 +276,8 @@ export function BorderRadius({ value, onChange: fallbackOnChange, config, collap
       if (localWinners.length && localWinners.every(winner => winner!.inline)) target = undefined
     }
     const next = getUnifiedRadiusValue(configuredValue)
-    if (next == null) {
+    // 例如 border-radius: 6px 拆开再合并只收起四个输入框，避免重复提交 6px。
+    if (next == null || allEqual(RADIUS_KEYS.map(key => configuredValue[key]))) {
       setToggleValue({ radiusToggleValue: 'all' })
       return
     }
