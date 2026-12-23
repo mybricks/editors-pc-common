@@ -17,8 +17,17 @@ export type StyleWriteCandidate = {
   sourceOrder: number
 }
 
+// 普通 .btn 仍传字符串。只有需要区分外层条件时，才把完整地址放到宿主的 selector 字段。
+// 例如 { selector: '.btn', atRules: [{ name: 'media', condition: '(hover: hover)' }] }。
+export type FullSelector = {
+  selector: string
+  atRules: { name: string; condition: string }[]
+}
+
 export type StyleWriteTarget = {
   selector: string | null
+  /** 只在提交时区分同名规则，原有修改计划仍用上面的字符串 selector 分组。 */
+  fullSelector?: FullSelector
   source: 'property-winner' | 'inline' | 'computed-highest-selector' | 'classname-fallback'
     | 'current-rule' | 'host-fallback' | 'scoped-state-fallback' | 'unsupported'
   candidates: StyleWriteCandidate[]
@@ -230,6 +239,8 @@ export function createStyleWriteTargetResolver(
     const winner = tab.pseudo
       ? resolveEffectiveStyleSource(property.candidates.filter(candidate => candidate.currentState))
       : property.winner
+    // .btn 的 .9 !important 盖住 @media 中 .btn:hover 的 .7 时，保留选中的 .7 供媒体写入和连续拖动复用。
+    if (tab.pseudo && winner && winner !== property.winner) property.stateWinner = winner
     // 这里如果判定为第三方组件自身样式，找到该组件对应的classname去进行样式修改，而不是找Antd的样式规则
     if (winner?.source?.isRuntimeStyle) return getDefaultTarget()
     if (winner?.currentState && !winner.inline && winner.source?.isPageStyle === false) {
@@ -303,6 +314,14 @@ export function createStyleWriteTargetResolver(
       destination.source !== 'inline' && destination.source !== 'host-fallback' && destination.selector) {
       return resolveLibraryBusinessWriteTarget(destination as StyleWriteTarget & { selector: string }, key, tab, target, resolution)
     } else {
+      // .btn:active { transition-duration: 90ms; transform: scale(.97); }
+      // @media (prefers-reduced-motion: reduce) { .btn:active { transform: none; } }
+      // 开启减少动态效果时，只给 transform 补完整地址。复制目标，避免同批的时长也写进媒体块。
+      // 关闭时两项都返回原目标。显式指定的 selector 和上方已选定的第三方组件地址维持原样。
+      if (destination.selector && typeof mode !== 'object') {
+        const fullSelector = resolution.getFullSelector(key, destination.selector)
+        if (fullSelector) return { ...destination, fullSelector }
+      }
       // 其他操作直接保留原选址结果。
       return destination
     }
