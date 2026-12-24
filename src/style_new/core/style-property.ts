@@ -9,6 +9,7 @@ import {
 import type { ZoneSourceRule, ZoneTab } from './zone-tab'
 import { expandBorderShorthand, expandFourShorthand, expandTwoShorthand } from './shorthand-normalizer'
 import { createStyleWriteTargetResolver } from './style-write-target'
+import type { FullSelector } from './style-write-target'
 import { preserveWriteImportant } from './write-priority'
 import { findCascadeWinnerDetail } from './cascade-winner'
 import { normalizeBackgroundLonghandValue } from '../StyleEditor/helper/background-longhand'
@@ -61,6 +62,8 @@ export function isLibraryStyleTarget(target: Element | null, tab: ZoneTab | null
 
 export type StyleProperty = {
   winner: StyleSourceCandidate | null
+  /** 例如 .btn 的 !important 压住 .btn:hover 时，悬浮态仍单独记录自己的生效声明。 */
+  stateWinner?: StyleSourceCandidate
   candidates: StyleSourceCandidate[]
   clearPlan: StyleClearPlan
 }
@@ -112,6 +115,17 @@ export function resolveEffectiveStyleSource(candidates: StyleSourceCandidate[]):
     }
     return candidate.sourceOrder >= winner.sourceOrder ? candidate : winner
   }, null)
+}
+
+// 只提取当前组件 Less 中已命中的单层 @media 条件，沿用收集规则时的 matchMedia 判断。
+// 例如 @media (hover: hover) { .btn { opacity: .7 } } 返回 "(hover: hover)"。
+// 宽度断点已编译为 @container，仍按画布宽度生效。它和嵌套条件、第三方运行时样式
+// 都不提供媒体写入地址，编辑器无需再维护一份媒体条件列表。
+export function getInteractionMediaCondition(source: ZoneSourceRule): string | undefined {
+  if (!source.isCompiledLess || source.isRuntimeStyle) return
+  const parent = source.rule.parentRule
+  if (parent?.type !== CSSRule.MEDIA_RULE || parent.parentRule) return
+  return (parent as CSSMediaRule).conditionText
 }
 
 function planClear(key: string, candidates: StyleSourceCandidate[], target: HTMLElement | null): StyleClearPlan {
@@ -314,6 +328,22 @@ export function createStyleResolution(tab: ZoneTab, target: HTMLElement | null =
     if (additions.length) index.set('background-color', [...existing, ...additions])
   }
 
+  // 只有 @media (hover: hover) { .btn { opacity: .7 } } 时，常规态新增 width 仍要记在普通 .btn 上。
+  // 如果唯一的 .btn:hover 在媒体块里，新增悬浮样式直接跟随它。伪类有多条同名规则时才需要区分来源。
+  // 没有 media 规则 --> false
+  // 常规态存在 media 规则 --> true
+  // 伪类只有一条 media 规则 --> false
+  // 伪类存在多条同名规则，其中包含 media --> true
+  function shouldTrackMediaSource(selector: string): boolean {
+    if (!target?.dataset?.zoneSelector || tab.ancestorStateLink || selector === 'inline') return false
+    const mediaRule = tab.sourceRules.find(rule =>
+      rule.sourceSelector === selector && getInteractionMediaCondition(rule)
+    )
+    if (!mediaRule) return false
+    if (!tab.pseudo) return true
+    return tab.sourceRules.some(rule => rule !== mediaRule && rule.sourceSelector === selector)
+  }
+
   return {
     get(key: string): StyleProperty {
       const property = cssPropertyName(key)
@@ -326,15 +356,67 @@ export function createStyleResolution(tab: ZoneTab, target: HTMLElement | null =
       }
       return cache.get(property)!
     },
-    /** 连续编辑记录实际目标；authoredProperty 保留由简写提供的长写来源。 */
+    // .btn { opacity: .9 !important } 和 @media (hover: hover) { .btn:hover { opacity: .7 } }
+    // 共存时，常规态沿用 .9。编辑悬浮态时，选址、读取媒体条件和 record 共用 .7 的来源。
+    // record 更新后会清掉该属性的缓存，下一次拖动再按新值选址。
+    getWriteWinner(key: string, selector: string) {
+      const { stateWinner, winner } = this.get(key)
+      const candidate = stateWinner ?? winner
+      if (candidate?.currentState && candidate.label === selector) return candidate
+    },
+    // 只有 @media (hover: hover) { .btn { opacity: .7 } } 时，改 opacity 带上媒体条件，
+    // 常规态新增 width 仍写普通 .btn。若唯一的 .btn:hover 位于媒体块，新增悬浮填充
+    // 则跟随该规则。内联样式和祖先联动（如 .card:hover .btn）沿用原地址。
+    getFullSelector(key: string, selector: string): FullSelector | undefined {
+      if (!target?.dataset?.zoneSelector || tab.ancestorStateLink || selector === 'inline') return
+      let source = this.getWriteWinner(key, selector)?.source
+      if (!source && tab.pseudo) {
+        const rules = tab.sourceRules.filter(rule => rule.sourceSelector === selector)
+        if (rules.length === 1) source = rules[0]
+      }
+      const condition = source && getInteractionMediaCondition(source)
+      if (condition) return { selector, atRules: [{ name: 'media', condition }] }
+    },
+    /**
+     * 每次提交后更新属性来源。连续拖动滑块时，下一次输入可能早于 Less 重新编译，
+     * 此时浏览器的样式表还是旧的，编辑器需要从内存中读到刚写入的值和对应的规则。
+     *
+     * .btn { width: 100px; opacity: 0.9; }
+     * @media (hover: hover) { .btn { opacity: 0.7; } }
+     *
+     * 媒体条件命中时，连续把不透明度从 70% 拖到 60%，再拖到 50%。
+     * 第一次只把 index 中媒体规则的 0.7 更新为 0.6，保留普通规则的 0.9，并清除旧的优先级计算结果。
+     * 第二次就能用更新后的两条记录重新判断，继续把 0.5 写回同一个 @media。
+     * 如果只按 ".btn" 取第一条并移除所有同名记录，就可能丢失媒体来源，第二次误改普通规则。
+     *
+     * authoredProperty 记录长写属性来自哪条声明，例如 margin-left 来自 margin 简写。
+     */
     record(key: string, value: any, selector: string, authoredProperty = cssPropertyName(key)) {
       const property = cssPropertyName(key)
       if (property === 'background' || property === 'background-color') recordedBackgroundSources.add(selector)
       const candidates = index.get(property) || []
-      const previous = candidates.find(c => c.label === selector)
-      const remaining = candidates.filter(c => c.label !== selector)
+      let previous: StyleSourceCandidate | null | undefined
+      let remaining: StyleSourceCandidate[]
+      let source: ZoneSourceRule | undefined
+      if (shouldTrackMediaSource(selector)) {
+        // 即使只拖动普通 width，也要记住它来自普通 .btn，避免下次拖动时误写到排在前面的媒体规则。
+        previous = this.getWriteWinner(key, selector)
+        remaining = candidates.filter(c => c !== previous)
+        if (value != null) {
+          source = previous?.source ?? tab.sourceRules.find(s =>
+            s.sourceSelector === selector && !getInteractionMediaCondition(s)
+          )
+        }
+      } else {
+        // 例如只有 .btn 命中 @media，修改 .title 的字号仍按原逻辑用 selector 更新缓存。
+        previous = candidates.find(c => c.label === selector)
+        remaining = candidates.filter(c => c.label !== selector)
+        if (value != null) {
+          source = tab.sourceRules.find(s => s.sourceSelector === selector)
+        }
+      }
+
       if (value != null) {
-        const source = tab.sourceRules.find(s => s.sourceSelector === selector)
         // 新覆盖规则尚未编译时，仍记录实际权重，否则连续清除又会把库值当成赢家。
         let runtimeSelector = selector.replace(/:global\((\.[\w.-]+)\)/g, '$1')
         if (!source && selector !== 'inline') {

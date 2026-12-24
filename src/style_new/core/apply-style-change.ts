@@ -1149,6 +1149,79 @@ export function applyStyleChange(params: ApplyStyleChangeParams): ApplyStyleChan
   }
 }
 
+/**
+ * 只在提交给组件库时，按属性的完整地址拆开同一个 selector 下的修改。
+ * 原来的修改计划仍负责选 selector、合并简写、决定清除方式，以及选择 set 或 previewBatch。
+ * 圆角、间距和清除计划会直接提交，只改通用写入里的 addStyleWriteGroup 会漏掉这些入口。
+ * 因此在各入口调用 set 或 previewBatch 时，再复用 addStyleWriteGroup 按地址分组。
+ *
+ * .btn { width: 100px; opacity: .9; }
+ * @media (hover: hover) { .btn { opacity: .7; color: red; } }
+ *
+ * 只改 width 时不进入本方法。混写时 width 也参与分组，仍用原字符串 selector 先提交，
+ * 只有媒体组带 atRules。批量预览沿用 previewBatch，同一地址的属性合并提交，不逐项调用 set。
+ *
+ * 条件命中时，批量预览把宽度改为 120px、不透明度改为 50%、文字改为蓝色。
+ * 原计划按 ".btn" 合成一组，这里仍用 previewBatch，按下面两个地址各提交一次。
+ *   previewBatch({ width: '120px' }, { selector: '.btn' })
+ *   previewBatch({ opacity: '0.5', color: 'blue' }, {
+ *     selector: { selector: '.btn', atRules: [{ name: 'media', condition: '(hover: hover)' }] }
+ *   })
+ * 外层的 opacity: .9 保持原值。若它带有 !important 并生效，opacity 就和 width 一起写外层。
+ */
+function withFullSelectorWrites(
+  api: any,
+  resolution: StyleResolution,
+  targets: Map<string, StyleWriteTarget>
+) {
+  const wrap = (method: 'set' | 'previewBatch') => (style: Record<string, any>, options: any) => {
+    // AI 指令如 { type: 'ai-style-update', styles: { color: 'red' } } 仍整包转发。
+    if (style.type === 'ai-style-update') return api[method](style, options)
+    const selector = options.selector
+    const deletions: string[] | null = (window as any).__mybricks_style_deletions
+    const groups = new Map<string, StyleWriteGroup>()
+    const fullSelectors = new Map<string, NonNullable<StyleWriteTarget['fullSelector']>>()
+    const groupFor = (key: string) => {
+      const target = targets.get(key)
+      // 同一属性、同一 selector 复用选址结果。若间距计划把 paddingLeft 合成 padding，
+      // 就查最终写入的 padding 来自哪条规则，避免套用单边属性的地址。
+      const fullSelector = target && target.selector === selector
+        ? target.fullSelector
+        : resolution.getFullSelector(key, selector)
+      if (!fullSelector) return addStyleWriteGroup(groups, selector)
+      // opacity 和 color 的地址对象各自创建，按内容分组才能合并同一条件的两次修改。
+      const address = JSON.stringify(fullSelector)
+      fullSelectors.set(address, fullSelector)
+      return addStyleWriteGroup(groups, address)
+    }
+    deletions?.forEach(key => groupFor(key).deletions.push(key))
+    Object.entries(style).forEach(([key, value]) => { groupFor(key).style[key] = value })
+    // 同一批还可能有其他 selector。比如 .title 只改字号，原样提交，保留原删除列表。
+    if (!fullSelectors.size) return api[method](style, options)
+
+    // 若删除列表同时含 width 和 opacity，普通组只接收 ['width']，媒体组用 { opacity: null }。
+    // 提交后恢复原列表，避免把这组删除项带到同一批的下一个 selector。
+    try {
+      const ordinary = groups.get(selector)
+      if (ordinary) {
+        ;(window as any).__mybricks_style_deletions = ordinary.deletions.length ? ordinary.deletions : null
+        api[method](ordinary.style, options)
+      }
+      ;(window as any).__mybricks_style_deletions = null
+      fullSelectors.forEach((fullSelector, address) => {
+        const group = groups.get(address)!
+        const removed = Object.fromEntries(group.deletions.map(key => [key, null]))
+        api[method]({ ...removed, ...group.style }, { ...options, selector: fullSelector })
+      })
+    } finally {
+      ;(window as any).__mybricks_style_deletions = deletions
+    }
+  }
+  const value = { ...api, set: wrap('set') }
+  if (api.previewBatch) value.previewBatch = wrap('previewBatch')
+  return value
+}
+
 function applyStyleChangeInternal({
   value,
   liveStyle,
@@ -1181,6 +1254,21 @@ function applyStyleChangeInternal({
   const activeZoneTab: ZoneTab | null = editOptions && !(editOptions as any).soloEdit
     ? (editOptions as any).zoneTab ?? null
     : null
+  // 只在首次处理有源码标记的元素时检查本次修改或清除的属性。单独编辑、祖先状态联动
+  // 和没有编译条件规则的 Tab 沿用原流程。递归提交复用首次处理的接口，避免重复拆组。
+  // 例如 .btn 的 width 来自普通规则，opacity 来自命中的 @media。只改 width 也会查来源，
+  // 但不会替换 editConfig.value。只有改到 opacity 时才进入下面的 if，混写时再按地址拆开。
+  const resolveTarget = !paintRolesPreserved && realTargetDom?.dataset?.zoneSelector &&
+    activeZoneTab && !activeZoneTab.ancestorStateLink && activeZoneTab.sourceRules.some(rule => rule.isCompiledLess)
+    ? createStyleWriteTargetResolver(activeZoneTab, realTargetDom)
+    : undefined
+  const targets = resolveTarget && new Map(removeKeys
+    ? removeKeys.map(key => [key, resolveTarget(key)] as const)
+    : rawItems.map(item => [item.key, resolveTarget(item.key, item.target)] as const))
+  if (activeZoneTab && targets && Array.from(targets.values()).some(target => target.fullSelector)) {
+    const resolution = getStyleResolution(activeZoneTab, realTargetDom)
+    editConfig = { ...editConfig, value: withFullSelectorWrites(editConfig.value, resolution, targets) }
+  }
   const zoneTabs: ZoneTab[] =
     !Array.isArray(editConfig.options) && editConfig.options
       ? (editConfig.options as any).zoneTabs ?? (activeZoneTab ? [activeZoneTab] : [])

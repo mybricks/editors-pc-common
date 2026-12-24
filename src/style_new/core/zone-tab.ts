@@ -25,6 +25,8 @@ export type ZoneSourceRule = {
   isPageStyle: boolean
   /** 是否带当前组件作用域；部分业务 Less 只有组件前缀，没有 data-desn-page。 */
   isComponentStyle?: boolean
+  /** 标记当前组件 Less 样式表里的条件规则。外部样式也可能带有相同的组件前缀，仅凭 isComponentStyle 无法确认来源。 */
+  isCompiledLess?: boolean
   /** 补收的第三方状态：可以读取和预览，不能直接改写或删除原规则。 */
   isRuntimeStyle?: boolean
   /** 联动规则的运行时触发祖先，保留 Hover 的原始位置。 */
@@ -825,7 +827,7 @@ export function collectZoneTabs(
       const entry = tabs.get(tab)
       if (!entry) continue
       const sourceSelector = resolveCssomSourceSelector(part, target, comId || '')
-      const source = {
+      const source: ZoneSourceRule = {
         rule,
         selectorPart: part,
         sourceSelector,
@@ -835,6 +837,15 @@ export function collectZoneTabs(
         isComponentStyle: isComponentScopedSelector(part, comId || ''),
         ...(ancestorState ? { ancestorStateSelector: ancestorState.ancestorStateSelector } : {}),
         ...(isRuntimeStyle ? { isRuntimeStyle: true } : {}),
+      }
+      // 例如组件 u_demo 注入的 <style id="u_demo_index__less"> 中，@media 下的 .btn 和
+      // .btn:focus 都要标记，所以放在伪类分支之前。外部样式表里的同名规则仍按原逻辑参与回显，
+      // 但不提供媒体写入地址。标记只说明来源，是否为可写的媒体规则由 getInteractionMediaCondition 判断。
+      if (comId && rule.parentRule) {
+        const node = rule.parentStyleSheet?.ownerNode as Element | null
+        if (node?.nodeName === 'STYLE' && node.id.startsWith(`${comId}_`) && node.id.endsWith('__less')) {
+          source.isCompiledLess = true
+        }
       }
       if (state.pseudo) {
         const pseudoSelector = `${tab}${state.pseudo}`
