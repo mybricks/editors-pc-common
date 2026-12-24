@@ -1152,9 +1152,14 @@ export function applyStyleChange(params: ApplyStyleChangeParams): ApplyStyleChan
 /**
  * 只在提交给组件库时，按属性的完整地址拆开同一个 selector 下的修改。
  * 原来的修改计划仍负责选 selector、合并简写、决定清除方式，以及选择 set 或 previewBatch。
+ * 圆角、间距和清除计划会直接提交，只改通用写入里的 addStyleWriteGroup 会漏掉这些入口。
+ * 因此在各入口调用 set 或 previewBatch 时，再复用 addStyleWriteGroup 按地址分组。
  *
  * .btn { width: 100px; opacity: .9; }
  * @media (hover: hover) { .btn { opacity: .7; color: red; } }
+ *
+ * 只改 width 时不进入本方法。混写时 width 也参与分组，仍用原字符串 selector 先提交，
+ * 只有媒体组带 atRules。批量预览沿用 previewBatch，同一地址的属性合并提交，不逐项调用 set。
  *
  * 条件命中时，批量预览把宽度改为 120px、不透明度改为 50%、文字改为蓝色。
  * 原计划按 ".btn" 合成一组，这里仍用 previewBatch，按下面两个地址各提交一次。
