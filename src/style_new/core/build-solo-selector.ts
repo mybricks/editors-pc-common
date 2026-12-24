@@ -295,6 +295,28 @@ export const buildSoloSelector = (
   return filteredSegments.length ? filteredSegments.join(' ') : baseTail
 }
 
+// 例如 <Card className={styles.tagsCard}> 生成两个 section，各有一个 .ant-card-body。
+// 选中第二个时返回 .tagsCard > section:nth-child(2) > .ant-card-body，避免两个区域共用坐标。
+export function buildInnerFreedomSelector(
+  target: HTMLElement,
+  owner: HTMLElement,
+  baseSelector: string,
+  componentRoot: Element,
+) {
+  const ownerClass = getZoneClassSelector(owner)
+  if (!ownerClass) return null
+  const scope = buildSoloSelector(owner, ownerClass, componentRoot, { keepTopLevelFirstChild: true })
+  const subject = baseSelector.slice(selectorSubjectStart(baseSelector))
+  if (owner.querySelectorAll(subject).length === 1) return `${scope} ${subject}`
+
+  const segments = []
+  for (let node = target; node !== owner; node = node.parentElement!) {
+    const segment = node === target ? subject : node.localName
+    segments.unshift(isOnlyChild(node) ? segment : appendNthChild(segment, getChildIndex(node)))
+  }
+  return [scope, ...segments].join(' > ')
+}
+
 /** 单独编辑先绑定自身业务类，再按需补足共享 important 规则的权重，始终保留元素序号。 */
 function buildLibrarySoloSelector(
   target: Element, baseSelector: string, componentRoot: Element | null | undefined,
