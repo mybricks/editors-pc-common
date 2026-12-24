@@ -246,7 +246,8 @@ export function Layout({ value: panelValue, onChange: fallbackOnChange, showTitl
 
   const handleFreedomSelect = () => {
     const plan = buildFreedomPlan(context!.targetDom!, value, options as FreedomPlanOptions);
-    (window as any).__mybricks_applyStylePlan(plan);
+    // 例如选中的 .ant-card-body 没有可写样式时，仍切到自由布局，不提交空计划。
+    if (plan.changes.length) (window as any).__mybricks_applyStylePlan(plan);
     setFreeformMode('freedom');
   };
 
@@ -283,7 +284,8 @@ export function Layout({ value: panelValue, onChange: fallbackOnChange, showTitl
             if (freeformMode === 'freedom' && 'flexDirection' in newVal
               && (isFlexLikeDisplay(newVal.display) || newVal.flexDirection === null)) {
               const plan = buildFreedomPlan(context!.targetDom!, newVal, options as FreedomPlanOptions, 'flex');
-              (window as any).__mybricks_applyStylePlan(plan);
+              // 例如没有定位规则需要恢复时，直接切回默认布局，不产生空的撤销记录。
+              if (plan.changes.length) (window as any).__mybricks_applyStylePlan(plan);
               setFreeformMode(undefined);
               return;
             }

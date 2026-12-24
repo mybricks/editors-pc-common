@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import { getInlineFreedomOptions, prepareInlineFreedomChanges } from './freedom-inline-plan'
-import { appendNthChild, buildSoloSelector } from './build-solo-selector'
+import { appendNthChild, buildInnerFreedomSelector, buildSoloSelector } from './build-solo-selector'
 import { buildZoneSelectorsFromCssom, collectSubjectClassSelectors, resolveCssomSourceSelector } from './build-zone-selectors-from-cssom'
 import { createCascadeResolver } from './cascade-winner'
 import { detectContainerCollapse } from './detect-container-collapse'
@@ -156,18 +156,41 @@ export function buildFreedomPlan(parent: HTMLElement, parentStyle: CSSProperties
       classes: selectorClasses(source.selectorPart.slice(selectorSubjectStart(source.selectorPart))) }))
     : []
   const positionSources = tabs[0].sourceRules.filter(source => source.rule.style.getPropertyValue('--freeform-position'))
-  const changes: StylePlanItem[] = mode === 'freedom' ? [] : [{
+  // 例如 Card 内部的 .ant-card-body 没有自己的源码，退出时在下方逐张恢复，不能给整页写一条 .ant-card-body。
+  const changes: StylePlanItem[] = mode === 'freedom' || !parent.dataset.loc ? [] : [{
     target: parent, selector, lessFile: JSON.parse(parent.dataset.loc!).files.less,
     style: { ...parentStyle, '--layout-mode': null },
   }]
   const parentPlans: StylePlanItem[] = []
   const childPlans: StylePlanItem[] = []
+  // 例如 5 张卡片中有 1 张没有样式来源，另外 4 张正常切换，退出时也只恢复这 4 张的内联样式。
+  const writableParents: HTMLElement[] = []
   // 2. 每个实例独立测量；等位置、尺寸和优先级都确定后，再合并相同的父子元素规则。
   for (const currentParent of parents) {
     // 唯一父容器直接用基础 selector；重复父容器先判断能否使用短路径。
     let parentSelector = parentBaseSelector
     let needsSoloSelector = !uniqueParent
-    if (mode === 'freedom' && !soloEdit && !uniqueParent) {
+    // 例如 <Card className={styles.tagsCard}> 生成的 .ant-card-body 只借用 Card 的文件和作用域。
+    // 测量对象仍是 body，不能把定位写给外层 Card，也不能越过当前页面找其他组件的文件。
+    let loc = currentParent.dataset.loc
+    const inner = !loc
+    // 本次新增逻辑，三方库内部组件没有loc信息，走这里
+    if (inner) {
+      const owner = currentParent.parentElement?.closest<HTMLElement>('[data-loc]')
+      if (!owner || !scope.contains(owner)) continue
+      loc = owner.dataset.loc
+      if (mode === 'freedom') {
+        const scoped = buildInnerFreedomSelector(
+          currentParent,
+          owner,
+          parentBaseSelector,
+          componentRoot,
+        )
+        if (!scoped) continue
+        parentSelector = scoped
+      }
+      needsSoloSelector = false
+    } else if (mode === 'freedom' && !soloEdit && !uniqueParent) {
       // 从当前编辑范围加行号，后续合并同值规则时即可回到原 selector，不额外绑定祖先位置。
       const rowIndex = Array.from(currentParent.parentElement!.children).indexOf(currentParent) + 1
       const shortSelector = appendNthChild(selector, rowIndex)
@@ -181,7 +204,9 @@ export function buildFreedomPlan(parent: HTMLElement, parentStyle: CSSProperties
     if (needsSoloSelector) {
       parentSelector = buildSoloSelector(currentParent, parentBaseSelector, componentRoot, { keepTopLevelFirstChild: true })
     }
-    const lessFile = JSON.parse(currentParent.dataset.loc!).files.less
+    const lessFile = JSON.parse(loc!).files.less
+    if (inner && !lessFile) continue
+    writableParents.push(currentParent)
     const parentComputed = window.getComputedStyle(currentParent)
     const position = parentComputed.position as CSSProperties['position']
     // 父容器只测量一次；用未取整的 CSS 边框盒尺寸还原画布缩放，供所有子元素定位复用。
@@ -200,7 +225,13 @@ export function buildFreedomPlan(parent: HTMLElement, parentStyle: CSSProperties
       // 退出沿用实际标记规则；共享规则和 nth 差异都要恢复，不能重新拼路径删除。
       for (const source of tabs[0].sourceRules.filter(source =>
         source.rule.style.getPropertyValue('--layout-mode').trim() === 'freedom' && currentParent.matches(source.selectorPart))) {
-        parentPlans.push({ target: currentParent, selector: source.sourceSelector, lessFile, style: { '--layout-mode': null } })
+        // 例如单独退出 .tagsCard .ant-card-body 时，横排声明和标记清理都落在这张卡片原来的规则上。
+        parentPlans.push({
+          target: currentParent,
+          selector: source.sourceSelector,
+          lessFile,
+          style: inner ? { ...parentStyle, '--layout-mode': null } : { '--layout-mode': null },
+        })
       }
     }
     const currentChildren = Array.from(currentParent.children) as HTMLElement[]
@@ -322,7 +353,7 @@ export function buildFreedomPlan(parent: HTMLElement, parentStyle: CSSProperties
   }
 
   // 拖入或无 class 的节点在这里分流；普通规则继续沿用优先级、共享和恢复流程。
-  const inlinePlan = prepareInlineFreedomChanges(changes, parents, mode, scope)
+  const inlinePlan = prepareInlineFreedomChanges(changes, writableParents, mode, scope)
   let resolvedChanges = resolveFreedomDeclarations(inlinePlan.lessChanges, tabs)
   if (mode === 'flex') {
     // 退出恢复：父容器定位和父子尺寸共用原值标记；原来没有声明则通过 null 删除。
@@ -341,6 +372,20 @@ export function buildFreedomPlan(parent: HTMLElement, parentStyle: CSSProperties
     resolvedChanges = shareFreedomRules(resolvedChanges, tabs[0].sourceRules, scope, runtimeClasses)
   } else if (mode === 'flex') {
     resolvedChanges = splitFreedomRulesForExit(resolvedChanges, tabs[0].sourceRules, parentPlans, componentRoot, scope)
+  }
+  // 仅当本批包含无 data-loc 的内部容器时，进出布局都在写回 .module.less 前还原 :global。
+  // 例如 .tagsCard .ant-card-body > .title 变为 .tagsCard :global(.ant-card-body) > .title，业务类仍正常编译。
+  if (writableParents.some(container => !container.dataset.loc)) {
+    for (const change of resolvedChanges) {
+      const child = change.style['--freeform-position'] !== undefined
+      const container = child ? change.target.parentElement! : change.target
+      if (container.dataset.loc || !change.lessFile?.endsWith('.module.less')) continue
+      const end = child ? change.selector.lastIndexOf(' > ') : change.selector.length
+      const start = selectorSubjectStart(change.selector.slice(0, end))
+      const subject = change.selector.slice(start, end).replace(/\.([\w-]+)/g, (token, name) =>
+        container.classList.contains(name) ? `:global(${token})` : token)
+      change.selector = change.selector.slice(0, start) + subject + change.selector.slice(end)
+    }
   }
   return { scope: soloEdit ? 'single' : 'all', changes: inlinePlan.merge(resolvedChanges) }
 }
