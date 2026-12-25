@@ -295,7 +295,8 @@ export function fallbackZoneSelectorsFromClassnames(el: Element): string[] {
 // 例如 .page .dataTable .ant-table-tbody > tr > td 返回业务前缀 .page .dataTable，普通 .article td 不放行。
 export function getLibraryTagScope(el: Element, selector: string): string | undefined {
   if (!selector.endsWith(' ' + el.localName) || el.hasAttribute('data-drag-insert')) return
-  const owner = el.closest('[data-zone-selector], [data-library-source]')
+  // <ProPage><div /></ProPage> 中的 div 有 data-zone-noselector，匹配 .page div 时仍按业务节点处理。
+  const owner = el.closest('[data-zone-selector], [data-zone-noselector], [data-library-source]')
   if (!owner || owner === el || !owner.hasAttribute('data-library-source')) return
   const classes = extractClassTokens(owner.getAttribute('data-zone-selector') || '')
   for (const match of selector.matchAll(/\.([\w-]+)/g)) {
