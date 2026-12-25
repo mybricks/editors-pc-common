@@ -1,7 +1,12 @@
 // @ts-ignore
 import { compare } from 'specificity'
 
-import { isComponentScopedSelector, isPageScopedSelector, resolveCssomSourceSelector } from './build-zone-selectors-from-cssom'
+import {
+  isComponentScopedSelector,
+  getLibraryTagScope,
+  isPageScopedSelector,
+  resolveCssomSourceSelector,
+} from './build-zone-selectors-from-cssom'
 import { elMatchesSelectorTail } from './css-modules-match'
 import { mergeObjectKeys, parseToStyleData, toLine } from './css-code-codec'
 import { cssPropertyName, getStyleResolution, resolveEffectiveStyleSource } from './style-property'
@@ -747,6 +752,8 @@ export function collectZoneTabs(
   // 避免原 belongsToBase 在每条规则、每个候选基础 selector 上重复执行正则。
   // map 保留 baseSelectors 的顺序，后续 find 仍选择第一个命中的 Tab，不改变归属优先级。
   const bases = baseSelectors.map(selector => ({ selector, classes: classTokens(selector) }))
+  // 三方组件内部的 .dataTable .ant-table-thead > tr > th 以标签结尾，不能按主体 class 归属。
+  const innerPaths = baseSelectors.filter(selector => getLibraryTagScope(elements[0], selector))
   // 仅常规模式提前按类名过滤，且要求每条基础选择器都带 class。
   // 没有 class 也可能影响元素，如 div span；这种情况不能因缺少类名丢掉有效规则，仍走原匹配。
   const canPrefilter = !!options.baseOnly && bases.every(base => base.classes.length > 0)
@@ -779,6 +786,11 @@ export function collectZoneTabs(
         sourceClasses.some(source => source === base || source.endsWith(`-${base}`) || source.endsWith(`_${base}`))
       // 返回首个命中的基础 selector；不把一条规则改成同时归属多个 Tab。
       ))?.selector || ''
+      // 例如 th 和 th:nth-child(3) 同属表头，后者保留为单独来源，重选后仍能找到公共规则。
+      if (!tab && innerPaths.length && !sourceClasses.length && comId && isComponentScopedSelector(part, comId)) {
+        const path = resolveCssomSourceSelector(part, elements[0], comId).replace(/:nth-child\(\d+\)/g, '')
+        if (innerPaths.includes(path)) tab = path
+      }
       // 1. 原逻辑找不到归属时，只补第三方状态；页面、组件和常规规则不放宽。
       const isRuntimeStyle = !tab
       // 常规模式不补第三方状态，无基础归属时直接跳过。
