@@ -1,6 +1,6 @@
 import { classMatchesShortName } from './css-modules-match'
 import { splitTopLevelSelectors, calculateSafeSpecificity } from './selector-utils'
-import { collectSubjectClassSelectors } from './build-zone-selectors-from-cssom'
+import { collectSubjectClassSelectors, getLibraryTagScope } from './build-zone-selectors-from-cssom'
 // @ts-ignore
 import { compare } from 'specificity'
 import { stylePropertyKey } from './style-shorthand-groups'
@@ -10,6 +10,12 @@ import type { ZoneSourceRule, ZoneTab } from './zone-tab'
 
 export function getSoloSourceRules(tab: ZoneTab): ZoneSourceRule[] {
   return Array.from(new Set([...tab.baseRules, ...tab.sourceRules]))
+}
+
+// 常规面板的 .dataTable .ant-table-tbody > tr > td 返回 .dataTable，供定位、写入和恢复共用。
+// 父级联动及其不带 tab 的递归调用仍生成 .area:hover td，不附加单格行列号。
+export function getLibrarySoloScope(tab?: ZoneTab | null) {
+  if (tab?.target && !tab.linkedSelector) return getLibraryTagScope(tab.target, tab.selector)
 }
 
 function getChildIndex(element: Element): number {
@@ -239,6 +245,18 @@ export const buildSoloSelector = (
   componentRoot?: Element | null,
   options?: { keepTopLevelFirstChild?: boolean; stateAncestor?: Element; linkedSelector?: string; sourceRules?: readonly ZoneSourceRule[]; tab?: ZoneTab | null },
 ): string => {
+  // 单行表头只加 th:nth-child(3)，多行表体用 tr:nth-child(2) > td:nth-child(4) 避免改到整列。
+  if (getLibrarySoloScope(options?.tab)) {
+    const segments = baseSelector.split(' > ')
+    let node = targetDom
+    for (let i = segments.length - 1; i >= 0; i--) {
+      if (node === targetDom || !node.matches(':only-of-type')) {
+        segments[i] = appendNthChild(segments[i], getChildIndex(node))
+      }
+      node = node.parentElement!
+    }
+    return segments.join(' > ')
+  }
   // 只适配有源码标记的第三方组件；其他单独定位及祖先状态联动继续使用原生成过程。
   if (options?.sourceRules && !options.linkedSelector && isLibraryStyleTarget(targetDom, options.tab)) {
     return buildLibrarySoloSelector(targetDom, baseSelector, componentRoot, options.sourceRules)
@@ -466,7 +484,9 @@ export const getSavedSoloStyle = (
   // 先生成同一份源码 selector，再把 class 映射成 CSS Modules 运行时 class 去找规则
   const sourceSelector = buildSoloSelector(targetDom, baseSelector, componentRoot, { stateAncestor, linkedSelector, sourceRules, tab })
   let runtimeSelector: string | null
-  if ((stateAncestor && linkedSelector) || (sourceRules && !linkedSelector && isLibraryStyleTarget(targetDom, tab))) {
+  // .dataTable ... th:nth-child(3) 的 dataTable 在祖先上，切回批量时要还原其模块类才能删除单独规则。
+  if ((stateAncestor && linkedSelector) || (sourceRules && !linkedSelector && isLibraryStyleTarget(targetDom, tab)) ||
+    getLibrarySoloScope(tab)) {
     // 写入和恢复共用同一份定位，只将源码 class 映射为运行时 class。
     runtimeSelector = sourceSelector.replace(/:global\((\.[\w.-]+)\)/g, '$1')
     let current: Element | null = targetDom

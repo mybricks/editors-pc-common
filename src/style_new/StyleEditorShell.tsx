@@ -4,7 +4,9 @@ import { createPortal } from 'react-dom'
 import { CheckOutlined, CloseOutlined, LoadingOutlined } from './StyleEditor/components/Icon/ActionIcons'
 import { message } from './StyleEditor/components/Message'
 import { copyText } from '../utils'
-import { applyStyleChange } from './core/apply-style-change'
+import { applyStyleChange, withFullSelectorWrites } from './core/apply-style-change'
+import { getInteractionMediaCondition, getStyleResolution } from './core/style-property'
+import { createStyleWriteTargetResolver } from './core/style-write-target'
 import {
   buildCssRule,
   diffStyleData,
@@ -29,6 +31,7 @@ import { useBatchMeta } from './hooks/useBatchMeta'
 import { useZoneSelectors } from './hooks/useZoneSelectors'
 import {
   buildSoloSelector,
+  getLibrarySoloScope,
   getSavedSoloStyle,
   getSoloSourceRules,
 } from './core/build-solo-selector'
@@ -390,6 +393,32 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
       : null
   }, [selectedTarget, baseSelector, soloBaseSelector, stateAncestor, activeZoneTab, soloSourceRules, componentRoot])
 
+  const showEditModeControl = affectedCount !== null && affectedCount > 1 && zoneSelectorList.length > 0
+  const libraryScope = useMemo(() => getLibrarySoloScope(activeZoneTab), [activeZoneTab])
+  const isLibraryBatchEdit = !!libraryScope && showEditModeControl && !isSoloEdit
+  const styleValue = useMemo<EditorProps['editConfig']['value']>(() => {
+    const value = editConfig.value
+    if (!libraryScope || !activeZoneTab || !expectedSoloSelector) return value
+
+    // 勾选时改 .dataTable :global(.ant-table-tbody) > tr > td，按公共规则判断背景是否来自 @media。
+    // 单改或重新勾选时清理覆盖，仍用 tr:nth-child(2) > td:nth-child(4)，不清空公共背景。
+    const resolveTarget = createStyleWriteTargetResolver(activeZoneTab)
+    const batchTab = isLibraryBatchEdit ? excludeSoloSources(activeZoneTab, [expectedSoloSelector]) : activeZoneTab
+    return withFullSelectorWrites(value, {
+      getFullSelector(key, requested) {
+        const batch = isLibraryBatchEdit && requested === activeZoneTab.selector
+        if (!batch && requested !== expectedSoloSelector) return
+        const target = batch ? requested : resolveTarget(key).selector
+        const source = target && getStyleResolution(batch ? batchTab : activeZoneTab).getWriteWinner(key, target)?.source
+        const condition = source && getInteractionMediaCondition(source)
+        return {
+          selector: libraryScope + requested.slice(libraryScope.length).replace(/\.[\w-]+/g, ':global($&)'),
+          atRules: condition ? [{ name: 'media', condition }] : [],
+        }
+      },
+    })
+  }, [editConfig.value, activeZoneTab, expectedSoloSelector, libraryScope, isLibraryBatchEdit])
+
   const onZoneTabSelect = useCallback(
     (idx: number) => {
       const nextTab = zoneTabs[idx]
@@ -455,6 +484,7 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
         ? editConfig
         : {
             ...editConfig,
+            value: styleValue,
             options: {
               ...originalOptions,
               selector: zoneSelectorList[activeZoneIdx],
@@ -490,7 +520,7 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
     }
 
     return { resolvedEditConfig, activeSelector }
-  }, [editConfig, zoneSelectorList, zoneTabs, mergedTabs, originTabs, activeZoneIdx, activeZoneTab, finalSelector, isSoloEdit, soloSelector])
+  }, [editConfig, styleValue, zoneSelectorList, zoneTabs, mergedTabs, originTabs, activeZoneIdx, activeZoneTab, finalSelector, isSoloEdit, soloSelector])
 
   // 进入单独编辑模式
   const onEnterSoloEdit = useCallback(() => {
@@ -511,7 +541,7 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
           // 必须通过 side-channel 强制写入目标，与 apply-style-change 保持一致。
           ;(window as any).__mybricks_style_explicit_selector = savedRule.selector
           try {
-            editConfig.value.set(restoredStyle, { selector: savedRule.selector })
+            styleValue.set(restoredStyle, { selector: savedRule.selector })
           } finally {
             delete (window as any).__mybricks_style_explicit_selector
           }
@@ -530,7 +560,7 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
     const preview = getStatePreviewContext(selectedTarget)
     if (selectedTarget && preview) applyStatePreview(selectedTarget, preview.tab)
     setKey((k) => k + 1)
-  }, [editConfig, expectedSoloSelector, refreshBatchMeta, selectedTarget, activeZoneTab?.linkedSelector])
+  }, [styleValue, expectedSoloSelector, refreshBatchMeta, selectedTarget, activeZoneTab?.linkedSelector])
 
   // 切回批量时，完整路径规则会备份并移除；手写短规则保留，仅切换后续编辑的写入目标。
   const onExitSoloEdit = useCallback(() => {
@@ -561,7 +591,7 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
                 soloStyle, savedRule.declarationKeys
               )
               try {
-                editConfig.value.set({}, { selector: savedRule.selector })
+                styleValue.set({}, { selector: savedRule.selector })
               } finally {
                 delete (window as any).__mybricks_style_explicit_selector
               }
@@ -590,7 +620,7 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
     setKey((k) => k + 1)
   }, [
     key,
-    editConfig,
+    styleValue,
     soloSelector,
     selectedTarget,
     baseSelector,
@@ -884,11 +914,10 @@ export default function StyleEditorShell({ editConfig }: EditorProps) {
     selectedTarget,
     componentRoot,
     expectedSoloSelector,
+    isLibraryBatchEdit,
     onBatchStyleSourceChange,
     styleEditorCacheGeneration,
   ])
-
-  const showEditModeControl = affectedCount !== null && affectedCount > 1 && zoneSelectorList.length > 0
 
   useEffect(() => {
     const hint = editModeHintRef.current

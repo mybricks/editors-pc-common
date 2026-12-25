@@ -291,6 +291,19 @@ export function fallbackZoneSelectorsFromClassnames(el: Element): string[] {
   return []
 }
 
+// <Table className={styles.dataTable}> 把类挂在 wrapper，源码标记在内层 .ant-table。
+// 例如 .page .dataTable .ant-table-tbody > tr > td 返回业务前缀 .page .dataTable，普通 .article td 不放行。
+export function getLibraryTagScope(el: Element, selector: string): string | undefined {
+  if (!selector.endsWith(' ' + el.localName) || el.hasAttribute('data-drag-insert')) return
+  // <ProPage><div /></ProPage> 中的 div 有 data-zone-noselector，匹配 .page div 时仍按业务节点处理。
+  const owner = el.closest('[data-zone-selector], [data-zone-noselector], [data-library-source]')
+  if (!owner || owner === el || !owner.hasAttribute('data-library-source')) return
+  const classes = extractClassTokens(owner.getAttribute('data-zone-selector') || '')
+  for (const match of selector.matchAll(/\.([\w-]+)/g)) {
+    if (classes.includes(match[1])) return selector.slice(0, match.index! + match[0].length)
+  }
+}
+
 /**
  * 从组件样式表 + Element.matches 反推当前元素的基础选择器（无伪类、无 comId 前缀）。
  * 例：运行时 `:where(.u_xxx) .pages_Foo_less-statIcon` → `.statIcon`
@@ -340,8 +353,8 @@ export function buildZoneSelectorsFromCssom(el: Element, comId: string): string[
         // 过滤裸标签 / 通配等噪音，保留带 class 或后代路径的选择器
         if (!demangled || (!demangled.includes('.') && !/\s/.test(demangled))) return
 
-        // 丢掉仅命中祖先 CSS Module（如 .rich-input_xxx textarea）的路径
-        if (!isSubjectZoneSelector(demangled, subjectOnEl, onlyNoiseClasses)) return
+        // .dataTable .ant-table-thead > tr > th 保留完整路径，不能把表体的 .ant-table-cell 一起选中。
+        if (!isSubjectZoneSelector(demangled, subjectOnEl, onlyNoiseClasses) && !getLibraryTagScope(el, demangled)) return
 
         const finalSel = collapseToSubjectIfOwn(demangled, subjectOnEl)
         pushUniqueSelector(result, seen, finalSel)

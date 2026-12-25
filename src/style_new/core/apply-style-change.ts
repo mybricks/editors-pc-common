@@ -13,7 +13,7 @@ import {
 } from './shorthand-normalizer'
 import { isTextFillActive } from '../StyleEditor/helper/text-fill'
 import { resolveZoneDeletionTarget, splitAncestorState, splitZoneSelectorState, excludeSoloSources, collectZoneSourceStyleKeys } from './zone-tab'
-import { buildSoloSelector, getSoloSourceRules } from './build-solo-selector'
+import { buildSoloSelector, getLibrarySoloScope, getSoloSourceRules } from './build-solo-selector'
 import type { ZoneTab } from './zone-tab'
 import {
   collectStyleSourceCandidates, createBatchStyleClearPlans, createStyleClearPlan,
@@ -1158,8 +1158,8 @@ export function applyStyleChange(params: ApplyStyleChangeParams): ApplyStyleChan
  * .btn { width: 100px; opacity: .9; }
  * @media (hover: hover) { .btn { opacity: .7; color: red; } }
  *
- * 只改 width 时不进入本方法。混写时 width 也参与分组，仍用原字符串 selector 先提交，
- * 只有媒体组带 atRules。批量预览沿用 previewBatch，同一地址的属性合并提交，不逐项调用 set。
+ * 批量只改 width 时不进入本方法。混写时 width 仍用原字符串 selector，只有媒体组带 atRules。
+ * 单格编辑复用分组和删除处理，例如切回批量时，将 td:nth-child(4) 的背景删除转成 { backgroundColor: null }。
  *
  * 条件命中时，批量预览把宽度改为 120px、不透明度改为 50%、文字改为蓝色。
  * 原计划按 ".btn" 合成一组，这里仍用 previewBatch，按下面两个地址各提交一次。
@@ -1169,20 +1169,20 @@ export function applyStyleChange(params: ApplyStyleChangeParams): ApplyStyleChan
  *   })
  * 外层的 opacity: .9 保持原值。若它带有 !important 并生效，opacity 就和 width 一起写外层。
  */
-function withFullSelectorWrites(
+export function withFullSelectorWrites(
   api: any,
-  resolution: StyleResolution,
-  targets: Map<string, StyleWriteTarget>
+  resolution: Pick<StyleResolution, 'getFullSelector'>,
+  targets?: Map<string, StyleWriteTarget>,
 ) {
   const wrap = (method: 'set' | 'previewBatch') => (style: Record<string, any>, options: any) => {
     // AI 指令如 { type: 'ai-style-update', styles: { color: 'red' } } 仍整包转发。
     if (style.type === 'ai-style-update') return api[method](style, options)
-    const selector = options.selector
+    const selector = options?.selector
     const deletions: string[] | null = (window as any).__mybricks_style_deletions
     const groups = new Map<string, StyleWriteGroup>()
     const fullSelectors = new Map<string, NonNullable<StyleWriteTarget['fullSelector']>>()
     const groupFor = (key: string) => {
-      const target = targets.get(key)
+      const target = targets?.get(key)
       // 同一属性、同一 selector 复用选址结果。若间距计划把 paddingLeft 合成 padding，
       // 就查最终写入的 padding 来自哪条规则，避免套用单边属性的地址。
       const fullSelector = target && target.selector === selector
@@ -1814,7 +1814,11 @@ if (editOptions && 'soloEdit' in editOptions && editOptions.soloEdit && typeof s
     const replacementDeletions = effectiveDeletions.filter(key => !soloDeletions.includes(key))
     ;(window as unknown as { __mybricks_style_deletions: string[] | null }).__mybricks_style_deletions =
       replacementDeletions.length ? replacementDeletions : null
-    withExplicitStyleSelector(selector, () => write(soloWriteValue, setOptions))
+    // 单格已有 padding: 20px，修改 @media 里的背景色时只发送颜色，避免连普通规则一起改写。
+    const patch = getLibrarySoloScope(clearSourceTab)
+      ? getStyleDiff(liveStyle || {}, soloWriteValue, replacementDeletions)
+      : soloWriteValue
+    withExplicitStyleSelector(selector, () => write(patch, setOptions))
   } else {
     write(finalCssProperties, setOptions)
   }
